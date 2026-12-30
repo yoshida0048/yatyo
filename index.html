@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>現況野帳</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1f5f4e">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="野帳">
+<style>
+  :root { --bg:#f4f5f2; --ink:#1d2321; --sub:#6b746f; --line:#d5d9d3; --acc:#1f5f4e; --acc2:#e7f0ec; --warn:#b3261e; --card:#fff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:"Hiragino Sans","Noto Sans JP",sans-serif; background:var(--bg); color:var(--ink); font-size:17px; }
+  header { display:flex; align-items:center; gap:12px; padding:10px 14px; background:var(--acc); color:#fff; position:sticky; top:0; z-index:5; }
+  header input { font-size:17px; padding:6px 10px; border:0; border-radius:6px; width:220px; }
+  header .next { margin-left:auto; display:flex; gap:18px; align-items:baseline; }
+  header .next b { font-size:30px; letter-spacing:.02em; }
+  header .next span { font-size:13px; opacity:.85; }
+  main { display:grid; grid-template-columns: 1.15fr 1fr; gap:12px; padding:12px; }
+  @media (max-width:820px){ main { grid-template-columns:1fr; } }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; }
+  h2 { font-size:14px; color:var(--sub); margin:2px 0 8px; font-weight:600; }
+  .grid { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:8px; padding:10px 12px; min-height:48px; color:var(--ink); }
+  button:active { transform:scale(.97); }
+  button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
+  button.big { font-size:22px; font-weight:700; min-height:72px; flex:1; }
+  button.go { background:var(--acc); color:#fff; border-color:var(--acc); }
+  button.hint { outline:3px solid #f0b400; }
+  button.ghost { background:transparent; }
+  button.del { color:var(--warn); }
+  .cat { font-size:12px; color:var(--sub); width:100%; margin-top:2px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  .row label { font-size:14px; color:var(--sub); }
+  .row input, .row select { font-size:18px; padding:8px; border:1px solid var(--line); border-radius:8px; width:110px; }
+  .struct { background:var(--acc2); border-radius:8px; padding:10px; margin-bottom:10px; }
+  .struct b { font-size:20px; }
+  .muted { color:var(--sub); font-size:14px; }
+  table { width:100%; border-collapse:collapse; font-size:15px; }
+  td, th { padding:7px 6px; border-bottom:1px solid var(--line); text-align:left; }
+  th { font-size:12px; color:var(--sub); font-weight:600; }
+  tr.last td { background:#fffbe6; }
+  .list { max-height:58vh; overflow:auto; }
+  .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#222; color:#fff; padding:12px 20px; border-radius:24px; font-size:18px; opacity:0; transition:.2s; pointer-events:none; }
+  .toast.show { opacity:.92; }
+  .syncbtn { background:rgba(255,255,255,.16); color:#fff; border:0; min-height:40px; font-size:15px; padding:6px 12px; }
+  .syncbtn.warn { background:#f0b400; color:#1d2321; font-weight:700; }
+  .syncbtn.err { background:var(--warn); color:#fff; font-weight:700; }
+  dialog { border:0; border-radius:12px; padding:18px; width:min(520px,92vw); }
+  dialog input, dialog textarea, dialog select { font-size:18px; width:100%; padding:8px; margin:4px 0 10px; border:1px solid var(--line); border-radius:8px; }
+</style>
+</head>
+<body>
+<header>
+  <strong>現況野帳</strong>
+  <input id="site" placeholder="現場名（例：山陵町123-1）">
+  <button id="sync" class="syncbtn" onclick="openSettings()">☁ 送り先 未設定</button>
+  <div class="next">
+    <span>次の点番</span><b id="nextNo">1001</b>
+    <span>点名</span><b id="nextName">—</b>
+  </div>
+</header>
+
+<main>
+<section>
+  <h2>① 種類を選ぶ</h2>
+  <div class="grid" id="types"></div>
+
+  <div id="structBox"></div>
+
+  <h2>③ 観測した点を記録</h2>
+  <div class="grid" id="roles"></div>
+  <div class="row">
+    <button class="ghost" onclick="editNext()">点番を合わせる</button>
+    <button class="ghost" onclick="addMemo()">メモだけ追加</button>
+    <button class="ghost del" onclick="undo()">↶ 1つ戻す</button>
+  </div>
+</section>
+
+<section>
+  <h2>記録（新しい順）　<span class="muted" id="count"></span></h2>
+  <div class="list"><table><thead><tr><th>点番</th><th>点名</th><th>構造物</th><th>位置</th><th>メモ</th></tr></thead><tbody id="tbody"></tbody></table></div>
+  <div class="row" style="margin-top:12px">
+    <button class="go" onclick="exportCSV()">野帳CSVを書き出す</button>
+    <button onclick="exportJSON()">バックアップ保存</button>
+    <button onclick="document.getElementById('imp').click()">バックアップ読込</button>
+    <input type="file" id="imp" accept=".json" hidden onchange="importJSON(this)">
+    <button class="del" onclick="resetAll()">新しい現場</button>
+  </div>
+  <p class="muted">記録はタブレットの中に自動保存され、電波が入ると自動でGoogleドライブにも送られます（右上の☁で状態を確認）。</p>
+</section>
+</main>
+
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+// ===== 種類（打合せメモ 2026-11-10 の点名ルール） =====
+// kind: wide=幅のある構造物 / line=線 / closed=閉じる形（建物） / point=単点
+// series: 点番の系列（現況1001〜 / 境界101〜 / 標高2001〜）
+const TYPES = [
+  { g:'幅のある構造物', items:[
+    {c:'B', n:'ブロック', kind:'wide'}, {c:'U', n:'U字溝', kind:'wide'}, {c:'Y', n:'擁壁', kind:'wide'},
+    {c:'I', n:'石積', kind:'wide'}, {c:'IY', n:'間地擁壁', kind:'wide'} ]},
+  { g:'法・線', items:[
+    {c:'NA', n:'法肩', kind:'line'}, {c:'NB', n:'法裾', kind:'line'}, {c:'NS', n:'法合致点', kind:'line'} ]},
+  { g:'建物', items:[
+    {c:'HA', n:'家角1棟目', kind:'closed'}, {c:'HB', n:'家角2棟目', kind:'closed'}, {c:'HC', n:'家角3棟目', kind:'closed'},
+    {c:'HNA', n:'軒1棟目', kind:'closed'}, {c:'HNB', n:'軒2棟目', kind:'closed'} ]},
+  { g:'マンホール・単点', items:[
+    {c:'MO', n:'汚水', kind:'point'}, {c:'MU', n:'雨水', kind:'point'}, {c:'MF', n:'消火栓', kind:'point'},
+    {c:'MW', n:'仕切り', kind:'point'}, {c:'M', n:'その他(メモ)', kind:'point'} ]},
+  { g:'境界（101〜）', items:[
+    {c:'KP', n:'プラ杭', kind:'point', series:'k'}, {c:'KR', n:'プレート', kind:'point', series:'k'},
+    {c:'KC', n:'コン杭', kind:'point', series:'k'}, {c:'KM', n:'刻み', kind:'point', series:'k'},
+    {c:'KF', n:'鋲', kind:'point', series:'k'}, {c:'KY', n:'ペイント', kind:'point', series:'k'} ]},
+  { g:'標高（2001〜）', items:[ {c:'Z', n:'標高点', kind:'point', series:'z'} ]},
+];
+const KIND_LABEL = { line:'線', wide:'幅あり', closed:'閉じる形', point:'単点' };
+let ALL = {};
+function rebuild() {
+  ALL = {};
+  TYPES.forEach(g => g.items.forEach(x => ALL[x.c] = x));
+  (S.custom || []).forEach(x => ALL[x.c] = x);
+  if (!ALL[cur]) cur = 'B';
+}
+const SERIES = { g:{label:'現況', start:1001}, k:{label:'境界', start:101}, z:{label:'標高', start:2001} };
+const FACES = { N:'北面', E:'東面', S:'南面', W:'西面' };
+const ROLE_LABEL = { start:'始点', bend:'折れ', mid:'中点', end:'終点', close:'終点(閉じる)', single:'単点' };
+
+const KEY = 'yacho_v1';
+let S = load();
+let cur = S.cur || 'B';
+rebuild();
+
+function blank() {
+  return { site:'', siteId: newSiteId(), rev:0, sentRev:0, next:{g:1001,k:101,z:2001}, seq:{}, structs:[], points:[], cur:'B', activeStruct:{}, custom:[] };
+}
+function newSiteId() { const d = new Date(); return d.getFullYear() + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0') + '-' + Math.random().toString(36).slice(2, 6); }
+function load() { try { return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY)) || {}); } catch(e) { return blank(); } }
+// quiet=true は画面の状態だけの保存（選んでいる種類など）。記録が変わったときは rev を進めてドライブ送信の対象にする
+function save(quiet) {
+  S.cur = cur;
+  if (!quiet) S.rev = (S.rev || 0) + 1;
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) { toast('保存できません。バックアップを書き出してください'); }
+  if (!quiet) { renderSync(); scheduleSync(); }
+}
+
+const $ = id => document.getElementById(id);
+const t = () => ALL[cur];
+const ser = tp => tp.series || 'g';
+function toast(m){ const e=$('toast'); e.textContent=m; e.classList.add('show'); clearTimeout(e._t); e._t=setTimeout(()=>e.classList.remove('show'),1600); }
+
+// 今の種類で開いている構造物
+function openStruct() {
+  const id = S.activeStruct[cur];
+  return S.structs.find(s => s.id === id && !s.closed) || null;
+}
+function newStruct(face, width) {
+  const tp = t();
+  const n = S.structs.filter(s => s.code === cur).length + 1;
+  const s = { id: cur + '-' + n, code: cur, label: tp.n + n, face: face || '', width: width || 0, closed:false };
+  S.structs.push(s); S.activeStruct[cur] = s.id; save(true); return s;
+}
+function nextName(tp) { return tp.c + ((S.seq[tp.c] || 0) + 1); }
+
+function record(role) {
+  const tp = t();
+  let s = null;
+  if (tp.kind !== 'point') {
+    s = openStruct();
+    if (role === 'start' || !s) {
+      if (s && role === 'start') s.closed = true;       // 前の構造物を区切る
+      const face = tp.kind === 'wide' ? ($('face')?.value || '') : '';
+      const w = tp.kind === 'wide' ? Number($('width')?.value || 0) : 0;
+      if (tp.kind === 'wide' && !face) { toast('先に「測った面」を選んでください'); return; }
+      s = newStruct(face, w / 100);
+      if (role !== 'start') role = 'start';
+    }
+  }
+  const sr = ser(tp);
+  const no = S.next[sr];
+  S.seq[tp.c] = (S.seq[tp.c] || 0) + 1;
+  const p = { no, name: tp.c + S.seq[tp.c], code: tp.c, tname: tp.n, series: sr, struct: s ? s.id : '', label: s ? s.label : tp.n,
+              role, face: s ? s.face : '', width: s ? s.width : 0, memo:'', time: new Date().toISOString() };
+  S.points.push(p);
+  S.next[sr] = no + 1;
+  if (s && (role === 'end' || role === 'close')) s.closed = true;
+  save(); render();
+  toast(`${no}  ${p.name}  ${ROLE_LABEL[role]}`);
+  if (tp.c === 'M') editPoint(S.points.length - 1);   // その他マンホールはメモ必須
+}
+
+function undo() {
+  const p = S.points.pop();
+  if (!p) return;
+  S.next[p.series || ser(ALL[p.code] || {})] = p.no;
+  S.seq[p.code] = Math.max(0, (S.seq[p.code] || 1) - 1);
+  const s = S.structs.find(x => x.id === p.struct);
+  if (s) {
+    s.closed = false;
+    if (!S.points.some(q => q.struct === s.id)) { S.structs = S.structs.filter(x => x !== s); delete S.activeStruct[s.code]; }
+    else S.activeStruct[s.code] = s.id;
+  }
+  save(); render(); toast(`${p.no} ${p.name} を取り消しました`);
+}
+
+// ===== 画面 =====
+function render() {
+  $('site').value = S.site || '';
+  const tp = t();
+  $('nextNo').textContent = S.next[ser(tp)];
+  $('nextName').textContent = nextName(tp);
+
+  const btn = x => `<button class="${x.c===cur?'on':''}" onclick="pick('${x.c}')">${x.c}<br><small>${esc(x.n)}</small></button>`;
+  $('types').innerHTML = TYPES.map(g => `<div class="cat">${g.g}</div>` + g.items.map(btn).join('')).join('') +
+    `<div class="cat">任意（自分で追加）</div>` + (S.custom || []).map(btn).join('') +
+    `<button onclick="addCustom()">＋ 追加</button>` + ((S.custom || []).length ? `<button class="ghost" onclick="manageCustom()">整理</button>` : '');
+
+  const s = openStruct();
+  let h = '';
+  if (tp.kind !== 'point') {
+    h += `<h2>② 構造物</h2><div class="struct">`;
+    if (s) {
+      const pts = S.points.filter(p => p.struct === s.id);
+      h += `<b>${s.label}</b>　<span class="muted">${s.face ? FACES[s.face]+'を測量・幅 '+(s.width*100).toFixed(0)+'cm　' : ''}${pts.length}点（${pts[0].name}〜${pts[pts.length-1].name}）</span>`;
+      h += `<div class="row" style="margin:8px 0 0"><button onclick="renameStruct()">名前を変える</button>${tp.kind==='wide'?'<button onclick="editStruct()">面・幅を直す</button>':''}<button onclick="endStruct()">この構造物を終える</button></div>`;
+    } else {
+      h += `<span class="muted">新しい${tp.n}を始めます${tp.kind==='wide' ? '。測った面と幅を選んでから「始点」' : '。「始点」から'}</span>`;
+      if (tp.kind === 'wide') {
+        h += `<div class="row" style="margin:8px 0 0"><label>測った面</label>` +
+          Object.keys(FACES).map(f => `<button id="f_${f}" onclick="setFace('${f}')">${f}<br><small>${FACES[f]}</small></button>`).join('') +
+          `<input type="hidden" id="face"></div>
+          <div class="row" style="margin:0"><label>幅(cm)</label><input id="width" type="number" inputmode="numeric" value="${S.lastWidth?.[cur] ?? (cur==='B'?12:'')}">` +
+          [10,12,15,20,30].map(w => `<button onclick="$('width').value=${w}">${w}</button>`).join('') + `</div>`;
+      }
+    }
+    h += `</div>`;
+  }
+  $('structBox').innerHTML = h;
+  if (S.lastFace?.[cur] && $('face')) setFace(S.lastFace[cur]);
+
+  let roles;
+  if (tp.kind === 'point') roles = [['single','記録']];
+  else if (!s) roles = [['start','始点']];
+  else roles = [['bend','折れ'],['mid','中点'],['end','終点']].concat(tp.kind==='closed' ? [['close','終点(閉じる)']] : []).concat([['start','始点(別の構造物)']]);
+  $('roles').innerHTML = roles.map(([r,l],i) => `<button class="big ${i===0?'go':''}" onclick="record('${r}')">${l}</button>`).join('');
+
+  const rows = S.points.slice().reverse().map((p, i) => {
+    const idx = S.points.length - 1 - i;
+    return `<tr class="${i===0?'last':''}" onclick="editPoint(${idx})"><td>${p.no}</td><td><b>${p.name}</b></td><td>${p.label}${p.face?' <small>'+p.face+'/'+(p.width*100).toFixed(0)+'cm</small>':''}</td><td>${ROLE_LABEL[p.role]}</td><td>${esc(p.memo)}</td></tr>`;
+  }).join('');
+  $('tbody').innerHTML = rows || `<tr><td colspan="5" class="muted">まだ記録がありません</td></tr>`;
+  $('count').textContent = S.points.length ? `${S.points.length}点` : '';
+}
+function esc(s){ return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function pick(c){ cur = c; save(true); render(); }
+function setFace(f){
+  $('face').value = f; Object.keys(FACES).forEach(k => $('f_'+k)?.classList.toggle('on', k===f));
+  S.lastFace = S.lastFace || {}; S.lastFace[cur] = f;
+}
+$('site').addEventListener('change', e => { S.site = e.target.value; save(); });
+document.addEventListener('change', e => { if (e.target.id === 'width') { S.lastWidth = S.lastWidth || {}; S.lastWidth[cur] = Number(e.target.value); save(true); } });
+
+function endStruct(){ const s = openStruct(); if (s) { s.closed = true; save(); render(); toast(s.label+' を終えました'); } }
+
+// ===== ダイアログ =====
+function dialog(html, onOk) {
+  const f = $('dlgForm');
+  f.innerHTML = html + `<div class="row" style="justify-content:flex-end;margin:6px 0 0"><button value="cancel">やめる</button><button value="ok" class="go">決定</button></div>`;
+  const d = $('dlg');
+  d.onclose = () => { if (d.returnValue === 'ok') onOk(f); };
+  d.showModal();
+}
+function editPoint(i) {
+  const p = S.points[i];
+  dialog(`<h3>${p.no}　${p.name}</h3>
+    <label>点名（自由に変えられます。S7に打った点名に合わせる）</label><input name="nm" value="${esc(p.name)}">
+    <label>メモ（πの種類、電柱番号など）</label><textarea name="memo" rows="2">${esc(p.memo)}</textarea>
+    <label>位置</label><select name="role">${Object.entries(ROLE_LABEL).map(([k,v])=>`<option value="${k}" ${k===p.role?'selected':''}>${v}</option>`).join('')}</select>
+    <label>点番</label><input name="no" type="number" value="${p.no}">
+    ${i === S.points.length-1 ? '' : '<p class="muted">点番を変えても、後の点の点番は変わりません</p>'}`,
+    f => { p.name = f.nm.value.trim() || p.name; p.memo = f.memo.value; p.role = f.role.value; p.no = Number(f.no.value) || p.no; save(); render(); });
+}
+
+// ===== 任意の種類（リストにない構造物） =====
+function addCustom() {
+  dialog(`<h3>任意の種類を追加</h3>
+    <label>コード（点名の頭になる英字。例：G → G1, G2…）</label><input name="c" placeholder="例：G" autocapitalize="characters" autocomplete="off">
+    <label>名前</label><input name="n" placeholder="例：ガードレール">
+    <label>形</label><select name="k">
+      <option value="line">線（始点〜終点でつなぐ）</option>
+      <option value="wide">幅のある構造物（測った面と幅）</option>
+      <option value="closed">閉じる形（建物・花壇など）</option>
+      <option value="point">単点（電柱・標識など）</option></select>
+    <label>点番の系列</label><select name="s">
+      <option value="g">現況 1001〜</option><option value="k">境界 101〜</option><option value="z">標高 2001〜</option></select>
+    <p class="muted">同じコードで追加し直すと、名前・形を上書きします。追加した種類は次の現場でも残ります</p>`, f => {
+    const c = f.c.value.normalize('NFKC').trim().toUpperCase();
+    if (!/^[A-Z]+$/.test(c)) return toast('コードは英字だけにしてください');
+    if (TYPES.some(g => g.items.some(x => x.c === c))) return toast(c + ' は決まったコードで使われています');
+    const item = { c, n: f.n.value.trim() || c, kind: f.k.value, custom: true };
+    if (f.s.value !== 'g') item.series = f.s.value;
+    S.custom = S.custom || [];
+    const ex = S.custom.find(x => x.c === c);
+    if (ex) { delete ex.series; Object.assign(ex, item); } else S.custom.push(item);
+    rebuild(); cur = c; save(); render(); toast(`${c}（${item.n}）を追加しました`);
+  });
+}
+function manageCustom() {
+  const L = S.custom || [];
+  dialog(`<h3>任意の種類を整理</h3>` + L.map((x, i) =>
+    `<label style="display:flex;gap:10px;align-items:center;font-size:17px;color:inherit;margin:8px 0">
+       <input type="checkbox" name="d${i}" style="width:auto;margin:0"> ${x.c}　${esc(x.n)}（${KIND_LABEL[x.kind]}）</label>`).join('') +
+    `<p class="muted">チェックした種類を消します。この現場で記録済みの種類は消せません</p>`, f => {
+    const used = new Set(S.points.map(p => p.code));
+    const del = L.filter((x, i) => f['d' + i].checked);
+    const keep = del.filter(x => used.has(x.c));
+    S.custom = L.filter(x => !del.includes(x) || used.has(x.c));
+    rebuild(); save(); render();
+    toast(keep.length ? `${keep.map(x => x.c).join('・')} は記録済みなので残しました` : '整理しました');
+  });
+}
+function editNext() {
+  const tp = t(), sr = ser(tp);
+  dialog(`<h3>${SERIES[sr].label}の次の点番</h3><p class="muted">S7の点番とずれたときに合わせます</p><input name="no" type="number" value="${S.next[sr]}">`,
+    f => { S.next[sr] = Number(f.no.value) || S.next[sr]; save(); render(); });
+}
+function renameStruct() {
+  const s = openStruct(); if (!s) return;
+  dialog(`<h3>構造物の名前</h3><input name="n" value="${esc(s.label)}">`, f => {
+    s.label = f.n.value || s.label; S.points.forEach(p => { if (p.struct === s.id) p.label = s.label; }); save(); render(); });
+}
+function editStruct() {
+  const s = openStruct(); if (!s) return;
+  dialog(`<h3>${esc(s.label)}　面・幅</h3><label>測った面</label><select name="f">${Object.entries(FACES).map(([k,v])=>`<option value="${k}" ${k===s.face?'selected':''}>${k} ${v}</option>`).join('')}</select>
+    <label>幅(cm)</label><input name="w" type="number" value="${(s.width*100).toFixed(0)}">`, f => {
+    s.face = f.f.value; s.width = Number(f.w.value)/100;
+    S.points.forEach(p => { if (p.struct === s.id) { p.face = s.face; p.width = s.width; } }); save(); render(); });
+}
+function addMemo() {
+  const last = S.points[S.points.length-1];
+  if (!last) return toast('先に点を記録してください');
+  editPoint(S.points.length-1);
+}
+
+// ===== 書き出し =====
+function download(name, text, type) {
+  const blob = new Blob([text], {type});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function stamp(){ const d=new Date(); return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0'); }
+function fname(ext){ return `野帳_${(S.site||'現場').replace(/[\\/:*?"<>|\s]/g,'')}_${stamp()}.${ext}`; }
+function buildCSV() {
+  const q = v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; };
+  const head = ['点番','点名','種類コード','種類','構造物ID','構造物','位置','測った面','幅m','メモ','時刻'];
+  const lines = [head.join(',')].concat(S.points.map(p => [p.no, p.name, p.code, p.tname || ALL[p.code]?.n || p.code, p.struct, p.label,
+    ROLE_LABEL[p.role], p.face, p.width ? p.width.toFixed(3) : '', p.memo, p.time].map(q).join(',')));
+  return lines.join('\r\n') + '\r\n';
+}
+function exportCSV() {
+  if (!S.points.length) return toast('記録がありません');
+  download(fname('csv'), '\ufeff' + buildCSV(), 'text/csv');
+  toast('CSVを書き出しました');
+}
+function exportJSON(){ download(fname('json'), JSON.stringify(S, null, 1), 'application/json'); toast('バックアップを保存しました'); }
+function importJSON(inp) {
+  const f = inp.files[0]; if (!f) return;
+  f.text().then(tx => { try {
+    const mine = S.custom || [];
+    S = Object.assign(blank(), JSON.parse(tx));
+    mine.forEach(x => { if (!S.custom.some(y => y.c === x.c)) S.custom.push(x); });   // 端末側の任意の種類も残す
+    rebuild(); save(); render(); toast('読み込みました');
+  } catch(e) { toast('読み込めませんでした'); } });
+  inp.value = '';
+}
+function resetAll() {
+  const unsent = (S.rev || 0) - (S.sentRev || 0);
+  const warn = !S.points.length ? '' : unsent > 0
+    ? `<p style="color:var(--warn);font-weight:700">⚠ まだドライブに送っていない変更が ${unsent} 件あります。電波のある所で☁から送ってから始めてください。</p>`
+    : `<p>この現場はドライブに送信済みです（${fmtTime(S.sentAt)}）。</p>`;
+  dialog(`<h3>新しい現場を始める</h3><p>今の記録（${S.points.length}点）をタブレットから消します。</p>${warn}`,
+    () => { const c = S.custom || []; S = blank(); S.custom = c; cur = 'B'; rebuild(); save(); render(); toast('新しい現場を始めました（任意の種類は残しています）'); });
+}
+// ===== Googleドライブへの自動送信 =====
+// 送り先（GASのウェブアプリURL）と合言葉は、現場データとは別に保存（新しい現場にしても消えない）
+const CFG_KEY = 'yacho_cfg';
+let CFG = (() => { try { return JSON.parse(localStorage.getItem(CFG_KEY)) || {}; } catch(e) { return {}; } })();
+let syncing = false, syncTimer = null;
+function fmtTime(iso) { if (!iso) return '—'; const d = new Date(iso); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
+function scheduleSync() { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(false), 1500); }
+function saveQuiet() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} }
+
+async function syncNow(manual) {
+  if (!CFG.url) { if (manual) toast('送り先が未設定です'); renderSync(); return; }
+  if (syncing) return;
+  const rev = S.rev || 0;
+  if (!manual && (S.sentRev || 0) >= rev) return;
+  if (!navigator.onLine) { if (manual) toast('電波がありません。入ったら自動で送ります'); renderSync(); return; }
+  syncing = true; renderSync();
+  try {
+    // Content-Type を付けない（text/plain）POST にすると、GASへそのまま送れる
+    const r = await fetch(CFG.url, { method:'POST', body: JSON.stringify({ token: CFG.token || '', siteId: S.siteId, site: S.site, csv: buildCSV(), data: S }) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '受け口がエラーを返しました');
+    S.sentRev = Math.max(S.sentRev || 0, rev); S.sentAt = new Date().toISOString(); S.syncErr = '';
+    saveQuiet();
+    if (manual) toast('ドライブに送りました');
+  } catch(e) {
+    S.syncErr = navigator.onLine ? String(e.message || e) : ''; saveQuiet();
+    if (manual) toast('送れませんでした：' + (S.syncErr || '電波なし'));
+  }
+  syncing = false; renderSync();
+  if ((S.rev || 0) > (S.sentRev || 0) && navigator.onLine && !S.syncErr) scheduleSync();   // 送信中に増えた分
+}
+
+function renderSync() {
+  const b = $('sync'); if (!b) return;
+  const unsent = (S.rev || 0) - (S.sentRev || 0);
+  b.className = 'syncbtn';
+  if (!CFG.url) { b.textContent = '☁ 送り先 未設定'; b.classList.add('warn'); return; }
+  if (syncing) { b.textContent = '☁ 送信中…'; return; }
+  if (S.syncErr) { b.textContent = '☁ 送信エラー'; b.classList.add('err'); return; }
+  if (unsent > 0) { b.textContent = `☁ 未送信 ${unsent}件` + (navigator.onLine ? '' : '（電波なし）'); b.classList.add('warn'); return; }
+  b.textContent = S.points.length ? `☁ 送信済み ${fmtTime(S.sentAt)}` : '☁ 準備OK';
+}
+
+function openSettings() {
+  const unsent = (S.rev || 0) - (S.sentRev || 0);
+  dialog(`<h3>ドライブへの送信・保存の状態</h3>
+    <p>未送信の変更：<b>${unsent}件</b>　最後に送った時刻：${fmtTime(S.sentAt)}${S.syncErr ? `<br><span style="color:var(--warn)">エラー：${esc(S.syncErr)}</span>` : ''}</p>
+    <p class="muted">タブレットの保存：${S.persisted ? '「消さない設定」OK' : '「消さない設定」未許可（ホーム画面に追加して開くと許可されやすくなります）'}</p>
+    <label>送り先（GASのウェブアプリURL。…/exec で終わる）</label><input name="url" value="${esc(CFG.url || '')}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+    <label>合言葉（GASの setup で表示されたもの）</label><input name="token" value="${esc(CFG.token || '')}" autocomplete="off">
+    <label style="display:flex;gap:10px;align-items:center;color:inherit"><input type="checkbox" name="now" checked style="width:auto;margin:0"> 決定したらすぐ送る</label>`, f => {
+    CFG = { url: f.url.value.trim(), token: f.token.value.trim() };
+    localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
+    S.syncErr = ''; saveQuiet(); renderSync();
+    if (f.now.checked) syncNow(true);
+  });
+}
+
+window.addEventListener('online', () => { S.syncErr = ''; syncNow(false); });
+window.addEventListener('offline', renderSync);
+setInterval(() => syncNow(false), 30000);
+
+// タブレットに「この記録は消さないで」と申請（ホーム画面に追加したアプリなら通りやすい）
+if (navigator.storage && navigator.storage.persist) {
+  navigator.storage.persist().then(ok => { S.persisted = ok; saveQuiet(); }).catch(() => {});
+}
+// 電波がなくても開けるように画面を保存（ネット上に置いたときだけ動く）
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+render();
+renderSync();
+syncNow(false);
+</script>
+</body>
+</html>
