@@ -1,6 +1,6 @@
 // 現況野帳：電波がなくても開けるように、アプリの画面をタブレットに保存しておく
 // （測量の記録はここでは扱わない。記録は index.html がタブレット内とドライブに保存する）
-const CACHE = 'yacho-app-v10';
+const CACHE = 'yacho-app-v11';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

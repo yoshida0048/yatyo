@@ -29,7 +29,14 @@
   .bar b { font-size:20px; }
   .bar .ht button { min-height:40px; padding:6px 10px; }
   main { display:grid; grid-template-columns: 1.15fr 1fr; gap:12px; padding:12px; padding-bottom:max(12px, env(safe-area-inset-bottom)); }
+  main.sk { grid-template-columns:minmax(0,4fr) minmax(0,1fr); }      /* 手書き：描く欄8割・メモ一覧2割 */
+  #skTools, #skOpts { gap:6px; }
+  #skTools button, #skOpts button { min-height:42px; padding:6px 9px; font-size:15px; }
+  #skOpts .swatch { width:38px; min-height:38px; padding:0; }
+  main.sk .thumbs { grid-template-columns:repeat(auto-fill, minmax(110px,1fr)); }
+  main.sk #R_sketch { max-height:calc(100vh - 130px); overflow:auto; }
   @media (max-width:860px){
+    main.sk { grid-template-columns:minmax(0,1fr); } main.sk #R_sketch { max-height:none; }
     main { grid-template-columns:1fr; }
     /* 画面が狭いときは記録ボタンを画面の下に張り付ける */
     #roleWrap { position:sticky; bottom:0; z-index:4; background:#fff; margin:0 -12px; padding:8px 12px max(8px, env(safe-area-inset-bottom)); border-top:1px solid var(--line); box-shadow:0 -4px 12px rgba(0,0,0,.06); }
@@ -222,11 +229,9 @@
       <canvas id="pad" width="1200" height="900"></canvas>
       <div class="row">
         <input id="sk_title" placeholder="題名（例：北側ブロック付近）" style="flex:1;min-width:180px">
-        <select id="sk_point"></select>
-      </div>
-      <div class="row">
-        <button class="go big" onclick="saveSketch()">保存</button>
-        <button class="big" onclick="newSketch()">新しい紙</button>
+        <select id="sk_point" style="max-width:200px"></select>
+        <button class="go" id="skSave" onclick="saveSketch()" style="font-weight:700;min-width:96px">保存</button>
+        <button onclick="newSketch()">新しい紙</button>
       </div>
       <p class="muted" id="sk_state">新しい紙</p>
       <div class="chips" id="skLinks"></div>
@@ -265,7 +270,7 @@ const TYPES = [
     {c:'KF', n:'鋲', kind:'point', series:'k'}, {c:'KY', n:'ペイント', kind:'point', series:'k'} ]},
   { g:'標高（2001〜）', items:[ {c:'Z', n:'標高点', kind:'point', series:'z'} ]},
 ];
-const APP_VER = 'v0.10';
+const APP_VER = 'v0.11';
 const COLORS = [['#111111','黒'],['#d22222','赤'],['#1a5fd0','青'],['#14803c','緑'],['#e07000','橙'],['#8a2fb0','紫'],['#7a4a1e','茶'],['#8a8f8c','灰']];
 const KIND_LABEL = { line:'線', wide:'幅あり', closed:'閉じる形', point:'単点' };
 const SERIES = { g:{label:'現況', start:1001}, k:{label:'境界', start:101}, z:{label:'標高', start:2001}, t:{label:'トラバー本線', start:1}, tb:{label:'トラバー枝', start:30} };
@@ -464,8 +469,10 @@ function setTab(tab) {
     $('R_' + k).classList.toggle('hidden', k !== tab);
   });
   $('bar').classList.toggle('hidden', tab === 'plan' || tab === 'sketch');   // 図を描く画面では器械点・目標高の帯を隠して広く使う
+  $('L_sketch').parentNode.classList.toggle('sk', tab === 'sketch');
   if (tab === 'plan') planEnter();
   renderAll();
+  if (tab === 'sketch') skSize();
 }
 function renderAll() {
   if (!S) return;
@@ -1252,30 +1259,42 @@ function drawSection(c, it) {
   if (it.t === 'Y') skPath(c, P([[0, 0], [.18, 0], [.24, .84], [1, .84], [1, 1], [0, 1]]), true);
 }
 // 表示範囲：画面の位置 ＝（紙の位置 − sv.x, sv.y）× sv.k 。紙に端はなく、どこにでも描ける
+const PG_W = 1200, PG_H = 900;
 let sv = { x:0, y:0, k:1 }, skPtr = new Map(), skPinch = null, skPan = null;
 function skBounds() {                                        // 描いてあるもの全部が入る範囲（最低でも最初の紙1枚ぶん）
-  let x0 = 0, y0 = 0, x1 = pad.width, y1 = pad.height;
+  let x0 = 0, y0 = 0, x1 = PG_W, y1 = PG_H;
   items.forEach(i => { if (i.t === 'erase' || i.inh) return; const m = (i.T || 0) + i.w + (i.t === 'mark' ? 40 : 0); (i.p || i.pts || [i.a, i.b]).forEach(p => { x0 = Math.min(x0, p[0] - m); y0 = Math.min(y0, p[1] - m); x1 = Math.max(x1, p[0] + m); y1 = Math.max(y1, p[1] + m); }); });
   return [x0, y0, x1, y1];
 }
-function skFitView() {
-  const [x0, y0, x1, y1] = skBounds(), k = Math.min(pad.width / (x1 - x0), pad.height / (y1 - y0), 1);
-  return { k, x: (x0 + x1) / 2 - pad.width / k / 2, y: (y0 + y1) / 2 - pad.height / k / 2 };
+function skFitView(W, H) {
+  W = W || pad.width; H = H || pad.height;
+  const [x0, y0, x1, y1] = skBounds(), k = Math.min(W / (x1 - x0), H / (y1 - y0), 1);
+  return { k, x: (x0 + x1) / 2 - W / k / 2, y: (y0 + y1) / 2 - H / k / 2 };
 }
+function skSize() {                                          // 道具・描く欄・保存ボタンが1画面に収まる高さにする
+  if (TAB !== 'sketch') return;
+  const r = pad.getBoundingClientRect(); if (!r.width) return;
+  const free = window.innerHeight - (r.top + window.scrollY) - 82, ratio = window.innerWidth <= 860 ? 0.75 : Math.min(0.75, Math.max(0.48, free / r.width)), h = Math.round(PG_W * ratio);
+  if (Math.abs(h - pad.height) < 4) return;
+  const cy = sv.y + pad.height / sv.k / 2, atFit = JSON.stringify(sv) === JSON.stringify(skFitView());
+  pad.height = h; sv = atFit ? skFitView() : { k: sv.k, x: sv.x, y: cy - h / sv.k / 2 };      // 見ている中心は動かさない
+  padRedraw();
+}
+window.addEventListener('resize', () => { if (S) skSize(); });
 function skFit() { sv = skFitView(); padRedraw(); }
 function skZoomAt(f, cx, cy) { const k = Math.min(12, Math.max(0.1, sv.k * f)); sv = { k, x: sv.x + cx / sv.k - cx / k, y: sv.y + cy / sv.k - cy / k }; padRedraw(); }
 function skZoomBtn(f) { skZoomAt(f, pad.width / 2, pad.height / 2); }
 function skPng() {                                           // 保存する画像は、今の表示範囲に関係なく全体を写す
-  const c = document.createElement('canvas'); c.width = pad.width; c.height = pad.height; const g = c.getContext('2d'), v = skFitView();
+  const c = document.createElement('canvas'); c.width = PG_W; c.height = PG_H; const g = c.getContext('2d'), v = skFitView(PG_W, PG_H);
   g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.setTransform(v.k, 0, 0, v.k, -v.x * v.k, -v.y * v.k);
-  if (bgImg) g.drawImage(bgImg, 0, 0, pad.width, pad.height);
+  if (bgImg) g.drawImage(bgImg, 0, 0, PG_W, PG_H);
   items.forEach(i => drawItem(g, i)); return c.toDataURL('image/png');
 }
 function padRedraw() {
   pctx.setTransform(1, 0, 0, 1, 0, 0);
   pctx.fillStyle = '#fff'; pctx.fillRect(0, 0, pad.width, pad.height);
   pctx.setTransform(sv.k, 0, 0, sv.k, -sv.x * sv.k, -sv.y * sv.k);
-  if (bgImg) pctx.drawImage(bgImg, 0, 0, pad.width, pad.height);
+  if (bgImg) pctx.drawImage(bgImg, 0, 0, PG_W, PG_H);
   items.forEach(i => drawItem(pctx, i));
   if (curItem) drawItem(pctx, curItem);
   const ch = chain(), dot = (p, r) => { pctx.beginPath(); pctx.arc(p[0], p[1], r / sv.k, 0, 7); pctx.fill(); };
@@ -1449,11 +1468,11 @@ function saveSketch() { skStore(); save(); renderSketchList(); toast('手書き�
 async function makeZoom(m) {
   skEnd();
   let w = Math.max(Math.abs(m.b[0] - m.a[0]), Math.abs(m.b[1] - m.a[1]) * 4 / 3, 30); const cx = (m.a[0] + m.b[0]) / 2, cy = (m.a[1] + m.b[1]) / 2;
-  const h = w * pad.height / pad.width, x0 = cx - w / 2, y0 = cy - h / 2, k = pad.width / w;
+  const h = w * PG_H / PG_W, x0 = cx - w / 2, y0 = cy - h / 2, k = PG_W / w;
   const used = S.sketches.map(x => x.letter).filter(Boolean).concat(items.filter(i => i.t === 'mark').map(i => i.s));
   let n = 0, letter; do { letter = String.fromCharCode(65 + n % 26) + (n >= 26 ? Math.floor(n / 26) : ''); n++; } while (used.includes(letter));
   let bg = '';
-  if (bgImg) { const c = document.createElement('canvas'); c.width = pad.width; c.height = pad.height; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bgImg, -x0 * k, -y0 * k, pad.width * k, pad.height * k); bg = c.toDataURL('image/png'); }
+  if (bgImg) { const c = document.createElement('canvas'); c.width = PG_W; c.height = PG_H; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bgImg, -x0 * k, -y0 * k, PG_W * k, PG_H * k); bg = c.toDataURL('image/png'); }
   const tr = p => [Math.round((p[0] - x0) * k), Math.round((p[1] - y0) * k)];
   const kid = items.filter(i => i.t !== 'mark').filter(i => { const P = i.p || i.pts || [i.a, i.b], mg = i.T || i.w, xs = P.map(p => p[0]), ys = P.map(p => p[1]); return Math.max(...xs) + mg > x0 && Math.min(...xs) - mg < x0 + w && Math.max(...ys) + mg > y0 && Math.min(...ys) - mg < y0 + h; })
     .map(i => { const o = Object.assign({}, i, { inh: 1 }); if (i.p) o.p = i.p.map(tr); else if (i.pts) { o.pts = i.pts.map(tr); o.T = i.T * k; o.z = (i.z || 1) * k; } else { o.a = tr(i.a); o.b = tr(i.b); } o.w = i.t === 'erase' ? i.w * k : Math.max(i.w, Math.min(i.w * k, 6)); return o; });
