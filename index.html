@@ -34,6 +34,7 @@
     /* 画面が狭いときは記録ボタンを画面の下に張り付ける */
     #roleWrap { position:sticky; bottom:0; z-index:4; background:#fff; margin:0 -12px; padding:8px 12px max(8px, env(safe-area-inset-bottom)); border-top:1px solid var(--line); box-shadow:0 -4px 12px rgba(0,0,0,.06); }
     #roleWrap h2 { display:none; }
+    #roleWrap { max-height:46vh; overflow:auto; }
     #roleWrap .grid { margin:0; }
     .toast { bottom:120px; }
   }
@@ -81,6 +82,14 @@
   .tray button { flex:none; min-height:44px; padding:6px 10px; }
   .tray button.on { background:var(--hl); color:var(--ink); border-color:var(--hl); font-weight:700; }
   .plist > div { border-bottom:1px solid var(--line); padding:8px 0; }
+  .swatch { width:44px; min-height:44px; padding:0; border-radius:50%; border:3px solid #fff; box-shadow:0 0 0 1px var(--line); }
+  .swatch.on { box-shadow:0 0 0 3px var(--hl); }
+  .tabs button.lock { color:#a9b0ac; background:#eceeea; }
+  .srow { border:1px solid var(--line); border-radius:10px; padding:8px; margin-bottom:8px; width:100%; }
+  .srow.act { border:2px solid var(--acc); background:var(--acc2); }
+  .srow .nm { display:flex; gap:8px; align-items:center; margin-bottom:6px; }
+  .srow .nm b { font-size:18px; } .srow .nm button { margin-left:auto; white-space:nowrap; flex:none; min-height:38px; padding:4px 10px; font-size:14px; }
+  .srow .bt { display:flex; gap:6px; } .srow .bt button { flex:1; min-height:56px; font-size:19px; font-weight:700; padding:6px 4px; }
   canvas#pad { width:100%; background:#fff; border:1px solid var(--line); border-radius:8px; touch-action:none; display:block; margin-bottom:10px; }
   .thumbs { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px,1fr)); gap:10px; }
   .thumbs div { font-size:13px; }
@@ -207,13 +216,9 @@
 
     <!-- 手書き -->
     <section id="L_sketch" class="hidden">
-      <div class="row" id="tools">
-        <button data-c="#111" class="on">黒</button><button data-c="#d22">赤</button><button data-c="#1a5fd0">青</button>
-        <button data-w="3">細</button><button data-w="6" class="on">中</button><button data-w="12">太</button>
-        <button id="eraser">消しゴム</button>
-        <button onclick="padUndo()">↶</button>
-        <button class="del" onclick="padClear()">全部消す</button>
-      </div>
+      <div class="row" id="skTools" style="margin-bottom:6px"></div>
+      <div class="row" id="skOpts" style="margin-bottom:6px"></div>
+      <p class="muted" id="skHelp" style="margin:0 0 6px"></p>
       <canvas id="pad" width="1200" height="900"></canvas>
       <div class="row">
         <input id="sk_title" placeholder="題名（例：北側ブロック付近）" style="flex:1;min-width:180px">
@@ -224,6 +229,7 @@
         <button class="big" onclick="newSketch()">新しい紙</button>
       </div>
       <p class="muted" id="sk_state">新しい紙</p>
+      <div class="chips" id="skLinks"></div>
     </section>
     <section id="R_sketch" class="hidden">
       <h2>保存した手書きメモ（タップで開く）</h2>
@@ -259,7 +265,8 @@ const TYPES = [
     {c:'KF', n:'鋲', kind:'point', series:'k'}, {c:'KY', n:'ペイント', kind:'point', series:'k'} ]},
   { g:'標高（2001〜）', items:[ {c:'Z', n:'標高点', kind:'point', series:'z'} ]},
 ];
-const APP_VER = 'v0.7';
+const APP_VER = 'v0.9';
+const COLORS = [['#111111','黒'],['#d22222','赤'],['#1a5fd0','青'],['#14803c','緑'],['#e07000','橙'],['#8a2fb0','紫'],['#7a4a1e','茶'],['#8a8f8c','灰']];
 const KIND_LABEL = { line:'線', wide:'幅あり', closed:'閉じる形', point:'単点' };
 const SERIES = { g:{label:'現況', start:1001}, k:{label:'境界', start:101}, z:{label:'標高', start:2001}, t:{label:'トラバー本線', start:1}, tb:{label:'トラバー枝', start:30} };
 const FACES = { N:'北面', E:'東面', S:'南面', W:'西面' };
@@ -447,7 +454,9 @@ function editSiteInfo() {
 // ===================================================================
 // 画面の切り替え・共通の帯（器械点・目標高）
 // ===================================================================
+function genkyoLocked() { return !S.setups.length && !S.points.length; }      // 前の版で据え付けなしに記録した現場は開ける
 function setTab(tab) {
+  if (tab === 'genkyo' && genkyoLocked()) { toast('先にトラバーで器械を据え付けてください'); tab = 'trav'; }
   TAB = tab;
   ['genkyo','trav','plan','sketch'].forEach(k => {
     $('t_' + k).classList.toggle('on', k === tab);
@@ -461,6 +470,7 @@ function setTab(tab) {
 function renderAll() {
   if (!S) return;
   $('siteBtn').textContent = (S.site || '現場名なし') + (S.scale ? `（S.F. ${S.scale}）` : '');
+  const lk = genkyoLocked(); $('t_genkyo').classList.toggle('lock', lk); $('t_genkyo').textContent = (lk ? '🔒 ' : '') + '現況';
   renderBar(); renderNext();
   if (TAB === 'genkyo') renderGenkyo();
   else if (TAB === 'trav') renderTrav();
@@ -510,8 +520,9 @@ function newStruct(face, widths) {
 function nextName(tp) { return tp.c + ((S.seq[tp.c] || 0) + 1); }
 function lastName(code) { for (let i = S.points.length - 1; i >= 0; i--) if (S.points[i].code === code) return S.points[i].name; return ''; }
 
-function record(role) {
+function record(role, sid) {
   const tp = t();
+  if (sid !== undefined) S.activeStruct[cur] = sid;      // どの構造物の続きかは、押したボタンで決まる
   let s = null;
   if (tp.kind !== 'point') {
     s = openStruct();
@@ -519,7 +530,9 @@ function record(role) {
       const face = tp.kind === 'wide' ? ($('face')?.value || '') : '';
       const ws = tp.kind === 'wide' ? [0, 1, 2, 3].map(i => num($('w' + i)?.value ?? '')).filter(v => v > 0).map(v => v / 100) : [];
       if (tp.kind === 'wide' && !face) { toast('先に「測った面」を選んでください'); return; }
-      s = newStruct(face, ws);
+      const bt = !!$('batter')?.checked;
+      if (bt && !ws.length) { toast('転びありのときは、幅①に上端までの距離を入れてください'); return; }
+      s = newStruct(face, ws); if (bt) s.batter = true;
       role = 'start';
     }
   }
@@ -532,7 +545,7 @@ function record(role) {
   S.points.push(p);
   if (s && s.links && prev) s.links.push([prev.pid, p.pid]);      // 略図でつないだ構造物に足したときは、ひとまず直前の点とつなぐ
   S.next[sr] = no + 1;
-  if (s && (role === 'end' || role === 'close')) s.closed = true;
+  if (s && (role === 'end' || role === 'close')) { s.closed = true; delete S.activeStruct[cur]; }
   save(); renderAll();
   toast(`${no}  ${p.name}  ${s ? s.label + ' の' : ''}${ROLE_LABEL[role]}　目標高 ${fmt3(p.ht)}` + (S.curSetup ? '' : '（器械点未設定）'));
   if (tp.c === 'M') editPoint(S.points.length - 1);   // その他マンホールはメモ必須
@@ -560,47 +573,51 @@ function renderGenkyo() {
     `<div class="cat">任意（自分で追加）</div>` + CFG.custom.map(btn).join('') +
     `<button onclick="addCustom()">＋ 追加</button>` + (CFG.custom.length ? `<button class="ghost" onclick="manageCustom()">整理</button>` : '');
 
-  const s = openStruct();
+  const mine = S.structs.filter(x => x.code === cur), open = mine.filter(x => !x.closed), fin = mine.filter(x => x.closed);
+  const adding = tp.kind !== 'point' && (!open.length || S.activeStruct[cur] === '');
   let h = '';
-  if (tp.kind !== 'point') {
-    const same = S.structs.filter(x => x.code === cur);
-    h += `<h2>② 構造物${same.length ? '（次の点を入れる先をタップ）' : ''}</h2>`;
-    if (same.length) h += `<div class="chips">` + same.map(x => `<button class="${x === s ? 'on' : ''} ${x.closed ? 'done' : ''}" onclick="switchStruct('${x.id}')">${esc(x.label)}<small>（${S.points.filter(p => p.struct === x.id).length}点${x.closed ? '・済' : ''}）</small></button>`).join('') +
-      `<button class="${s ? '' : 'on'}" onclick="switchStruct('')">＋ 新しい${esc(tp.n)}</button></div>`;
-    h += `<div class="struct">`;
-    if (s) {
-      const pts = S.points.filter(p => p.struct === s.id);
-      h += `<b>${esc(s.label)}</b>　<span class="muted">${s.face ? s.face + '（' + OFFSET[s.face] + (wText(s) ? 'に ' + wText(s) + 'cm オフセット）　' : '・オフセットなし）　') : ''}${pts.length}点（${esc(pts[0].name)}〜${esc(pts[pts.length-1].name)}）</span>`;
-      h += `<div class="row" style="margin:8px 0 0"><button onclick="renameStruct()">名前を変える</button>${tp.kind === 'wide' ? '<button onclick="editStruct()">面・幅を直す</button>' : ''}<button onclick="endStruct()">この構造物を終える</button></div>`;
-    } else {
-      h += `<span class="muted">新しい${esc(tp.n)}を始めます${tp.kind === 'wide' ? '。測った面と幅を選んでから「始点」' : '。「始点」から'}</span>`;
-      if (tp.kind === 'wide') {
-        h += `<div class="row" style="margin:8px 0 0"><label>測った面</label>` +
-          Object.keys(FACES).map(f => `<button id="f_${f}" onclick="setFace('${f}')">${f}<br><small>（${OFFSET[f]}にオフセット）</small></button>`).join('') +
-          `<input type="hidden" id="face"></div>
-          <div class="row" style="margin:0"><label>幅(cm)</label>` +
-          [0, 1, 2, 3].map(i => `<input id="w${i}" class="wbox ${i === wActive ? 'act' : ''}" type="number" inputmode="decimal" style="width:78px" placeholder="${['幅①','幅②','幅③','幅④'][i]}" value="${lastW()[i] ?? ''}" onfocus="pickW(${i})" onchange="saveWidth()">`).join('') + `</div>
-          <div class="row" style="margin:6px 0 0"><span class="lbl">黄色の欄に</span>` +
-          [10,12,15,20,30,45,60].map(w => `<button onclick="setW(${w})">${w}</button>`).join('') + `<button class="ghost del" onclick="setW('')">消す</button></div>
-          <p class="muted" style="margin:0">幅は4つまで（例：12 と 30）。どれも測った面の反対側にオフセット</p>`;
-      }
+  if (adding || fin.length) h += `<h2>② 構造物</h2>`;
+  if (adding) {
+    h += `<div class="struct"><b>新しい${esc(tp.n)}</b> <span class="muted">${tp.kind === 'wide' ? '測った面と幅を選んでから「始点」' : '「始点」から'}</span>`;
+    if (tp.kind === 'wide') {
+      h += `<div class="row" style="margin:8px 0 0"><label>測った面</label>` +
+        Object.keys(FACES).map(f => `<button id="f_${f}" onclick="setFace('${f}')">${f}<br><small>（${OFFSET[f]}にオフセット）</small></button>`).join('') +
+        `<input type="hidden" id="face"></div>
+        <div class="row" style="margin:6px 0 0"><label>幅(cm)</label>` +
+        [0, 1, 2, 3].map(i => `<input id="w${i}" class="wbox ${i === wActive ? 'act' : ''}" type="number" inputmode="decimal" style="width:78px" placeholder="${['幅①','幅②','幅③','幅④'][i]}" value="${lastW()[i] ?? ''}" onfocus="pickW(${i})" onchange="saveWidth()">`).join('') + `</div>
+        <div class="row" style="margin:6px 0 0"><span class="lbl">黄色の欄に</span>` +
+        [10,12,15,20,30,45,60].map(w => `<button onclick="setW(${w})">${w}</button>`).join('') + `<button class="ghost del" onclick="setW('')">消す</button></div>
+        <p class="muted" style="margin:0">幅は4つまで（例：12 と 30）。どれも測った面の反対側にオフセット</p>` +
+        (cur === 'Y' ? `<label class="chk"><input type="checkbox" id="batter"> 転びあり（下端を測り、幅①＝上端までの水平距離）</label>` : '');
     }
     h += `</div>`;
   }
+  if (fin.length) h += `<div class="chips"><span class="lbl" style="align-self:center">終えた${esc(tp.n)}（タップで再開）</span>` +
+    fin.map(x => `<button class="done" onclick="switchStruct('${x.id}')">${esc(x.label)}<small>（${S.points.filter(p => p.struct === x.id).length}点）</small></button>`).join('') + `</div>`;
   $('structBox').innerHTML = h;
   if (S.lastFace?.[cur] && $('face')) setFace(S.lastFace[cur]);
 
-  let roles;
-  if (tp.kind === 'point') roles = [['single', '記録']];
-  else if (!s) roles = [['start', '始点']];
-  else roles = [['bend','折れ'], ['mid','中点'], ['end','終点']].concat(tp.kind === 'closed' ? [['close','終点(閉じる)']] : []);
-  $('roles').innerHTML = roles.map(([r, l], i) => `<button class="big ${i === 0 ? 'go' : ''}" onclick="record('${r}')">${l}${tp.kind !== 'point' ? `<small>${s ? esc(s.label) + ' に' : '新しい' + esc(tp.n)}</small>` : ''}</button>`).join('');
+  let r = '';
+  if (tp.kind === 'point') r = `<button class="big go" onclick="record('single')">記録</button>`;
+  else {
+    // 途中の構造物を全部並べ、それぞれに「続き」のボタンを付ける（切り替え不要）
+    r = open.map(x => {
+      const ps = S.points.filter(p => p.struct === x.id), L = ps[ps.length - 1];
+      const bt = [['bend','折れ'],['mid','中点'],['end','終点']].concat(tp.kind === 'closed' ? [['close','閉じる']] : []);
+      return `<div class="srow ${x.id === S.activeStruct[cur] ? 'act' : ''}"><div class="nm"><b>${esc(x.label)} の続き</b><span class="muted">${L ? esc(L.name) + ' の次' : ''}${x.face ? '・' + x.face + '/' + (wText(x) || '0') + 'cm' : ''}</span>
+        <button onclick="editStruct('${x.id}')">直す</button></div>
+        <div class="bt">${bt.map(([k, l]) => `<button class="${k === 'bend' ? 'go' : ''}" onclick="record('${k}','${x.id}')">${l}</button>`).join('')}</div></div>`;
+    }).join('');
+    r += adding ? `<button class="big ${open.length ? '' : 'go'}" onclick="record('start','')">始点<small>新しい${esc(tp.n)}を始める</small></button>`
+                : `<button style="width:100%" onclick="switchStruct('')">＋ 別の${esc(tp.n)}を始める</button>`;
+  }
+  $('roles').innerHTML = r;
 
   $('tbody').innerHTML = S.points.slice().reverse().map((p, i) => {
     const idx = S.points.length - 1 - i; const su = setupById(p.setup);
     return `<tr class="${i === 0 ? 'lastrow' : ''}" onclick="editPoint(${idx})"><td>${p.no}</td><td><b>${esc(p.name)}</b></td>
       <td>${esc(p.label)}${p.face ? ' <small>' + p.face + '/' + (wText(p) || '0') + 'cm</small>' : ''}</td><td>${ROLE_LABEL[p.role]}</td>
-      <td>${su ? esc(su.station) : '—'}</td><td>${fmt3(p.ht)}</td><td class="wrap">${esc(p.memo)}</td></tr>`;
+      <td>${su ? esc(su.station) : '—'}</td><td>${fmt3(p.ht)}</td><td class="wrap"${p.memoColor ? ` style="color:${p.memoColor};font-weight:600"` : ''}>${esc(p.memo)}</td></tr>`;
   }).join('') || `<tr><td colspan="7" class="muted">まだ記録がありません</td></tr>`;
   $('count').textContent = S.points.length ? `${S.points.length}点` : '';
 }
@@ -632,8 +649,8 @@ function switchStruct(id) {
   if (s) s.closed = false;
   save(!was); renderAll();
   toast(s ? `${s.label} ${was ? 'を再開しました' : 'に切り替えました'}` : '新しい' + t().n + 'を始めます');
+  if (!s) $('structBox').scrollIntoView({ block: 'center', behavior: 'smooth' });      // 面・幅の欄が見える所まで動かす
 }
-function endStruct() { const s = openStruct(); if (s) { s.closed = true; save(); renderAll(); toast(s.label + ' を終えました'); } }
 
 function editPoint(i) {
   const p = S.points[i];
@@ -644,6 +661,7 @@ function editPoint(i) {
     <label class="f">器械点</label><select name="setup">${opts}</select>
     <label class="f">点名（S7に打った点名に合わせる）</label><input name="nm" value="${esc(p.name)}">
     <label class="f">メモ（πの種類、電柱番号など）</label><textarea name="memo" rows="2">${esc(p.memo)}</textarea>
+    <label class="f">メモの色</label><select name="mc" onchange="this.style.color=this.value" style="color:${p.memoColor || COLORS[0][0]};font-weight:700">${COLORS.map(([c, n]) => `<option value="${c}" style="color:${c}" ${c === (p.memoColor || COLORS[0][0]) ? 'selected' : ''}>● ${n}</option>`).join('')}</select>
     <label class="f">位置</label><select name="role">${Object.entries(ROLE_LABEL).map(([k, v]) => `<option value="${k}" ${k === p.role ? 'selected' : ''}>${v}</option>`).join('')}</select>
     ${p.struct ? `<label class="f">どの構造物の点か</label><select name="st">${S.structs.filter(x => x.code === p.code).map(x => `<option value="${x.id}" ${x.id === p.struct ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>` : ''}
     <label class="f">点番</label><input name="no" type="number" value="${p.no}">`,
@@ -655,7 +673,7 @@ function editPoint(i) {
         for (let k = i; k < S.points.length; k++) if (S.points[k] === p || S.points[k].ht === old) { S.points[k].ht = nh; n++; }
         S.ht = nh; toast(`${n}点の目標高を ${fmt3(nh)} に直しました`);
       } else p.ht = nh;
-      p.setup = f.setup.value; p.name = f.nm.value.trim() || p.name; p.memo = f.memo.value; p.role = f.role.value;
+      p.setup = f.setup.value; p.name = f.nm.value.trim() || p.name; p.memo = f.memo.value; p.memoColor = f.mc.value; p.role = f.role.value;
       p.no = Number(f.no.value) || p.no;
       if (f.st && f.st.value !== p.struct) movePoint(p, f.st.value);
       save(); renderAll();
@@ -666,19 +684,21 @@ function editNext() {
   dialog(`<h3>${SERIES[sr].label}の次の点番</h3><p class="muted">S7の点番とずれたときに合わせます</p><input name="no" type="number" value="${S.next[sr]}">`,
     f => { S.next[sr] = Number(f.no.value) || S.next[sr]; save(); renderAll(); });
 }
-function renameStruct() {
-  const s = openStruct(); if (!s) return;
-  dialog(`<h3>構造物の名前</h3><input name="n" value="${esc(s.label)}">`, f => {
-    s.label = f.n.value || s.label; S.points.forEach(p => { if (p.struct === s.id) p.label = s.label; }); save(); renderAll(); });
-}
-function editStruct() {
-  const s = openStruct(); if (!s) return;
-  dialog(`<h3>${esc(s.label)}　面・幅</h3><label class="f">測った面</label><select name="f">${Object.keys(FACES).map(k => `<option value="${k}" ${k === s.face ? 'selected' : ''}>${k}（${OFFSET[k]}にオフセット）</option>`).join('')}</select>
+function editStruct(id) {
+  const s = S.structs.find(x => x.id === id); if (!s) return;
+  const wide = (ALL[s.code] || {}).kind === 'wide';
+  dialog(`<h3>${esc(s.label)}</h3><label class="f">名前</label><input name="n" value="${esc(s.label)}">
+    ${wide ? `<label class="f">測った面</label><select name="f">${Object.keys(FACES).map(k => `<option value="${k}" ${k === s.face ? 'selected' : ''}>${k}（${OFFSET[k]}にオフセット）</option>`).join('')}</select>
     <label class="f">幅(cm)　4つまで（空欄は使わない）</label>
-    <div class="row">${[0, 1, 2, 3].map(i => `<input name="w${i}" inputmode="decimal" style="width:24%" value="${wList(s)[i] != null ? (wList(s)[i] * 100).toFixed(0) : ''}">`).join('')}</div>`, f => {
-    const ws = [0, 1, 2, 3].map(i => num(f['w' + i].value)).filter(v => v > 0).map(v => v / 100);
-    s.face = f.f.value; s.widths = ws; s.width = ws[0] || 0;
-    S.points.forEach(p => { if (p.struct === s.id) { p.face = s.face; p.widths = ws; p.width = s.width; } }); save(); renderAll(); });
+    <div class="row">${[0, 1, 2, 3].map(i => `<input name="w${i}" inputmode="decimal" style="width:22%" value="${wList(s)[i] != null ? +(wList(s)[i] * 100).toFixed(1) : ''}">`).join('')}</div>` : ''}
+    ${s.code === 'Y' ? `<label class="chk"><input type="checkbox" name="bt" ${s.batter ? 'checked' : ''}> 転びあり（下端を測り、幅①＝上端までの水平距離）</label>` : ''}
+    <label class="chk"><input type="checkbox" name="end"> この構造物を終える（点は足さない）</label>`, f => {
+    s.label = f.n.value.trim() || s.label;
+    if (f.bt) s.batter = f.bt.checked;
+    if (wide) { s.face = f.f.value; s.widths = [0, 1, 2, 3].map(i => num(f['w' + i].value)).filter(v => v > 0).map(v => v / 100); s.width = s.widths[0] || 0; }
+    S.points.forEach(p => { if (p.struct === s.id) { p.label = s.label; if (wide) { p.face = s.face; p.widths = s.widths; p.width = s.width; } } });
+    if (f.end.checked) { s.closed = true; if (S.activeStruct[s.code] === s.id) delete S.activeStruct[s.code]; }
+    save(); renderAll(); });
 }
 function addMemo() { if (!S.points.length) return toast('先に点を記録してください'); editPoint(S.points.length - 1); }
 
@@ -1160,92 +1180,261 @@ function renderPlan() {
 // 手書きメモ（指・ペン。iPadでペンを使うと、手のひらのタッチは無視）
 // ===================================================================
 const pad = $('pad'), pctx = pad.getContext('2d');
-let strokes = [], curStroke = null, bgImg = null, penColor = '#111', penW = 6, erasing = false, editingSketch = null, penSeen = false, padDirty = false;
+// 図の中身は部品の並び（拡大してもきれいなまま・あとから直せる）。昔の手書きは画像（skBg）を下敷きにする
+let items = [], skHist = [], curItem = null, curPtr = null, skBg = '', bgImg = null, editingSketch = null, penSeen = false, padDirty = false;
+let skTool = 'pen', skView = 'plan', penColor = COLORS[0][0], penW = 6;
+const SK_TOOLS = [['pen','手書き'],['line','直線'],['B','CB'],['L','L型側溝'],['U','U字溝'],['S','法面'],['Y','転びあり擁壁'],['V','垂直擁壁'],['erase','消しゴム'],['zoom','拡大図']];
+const SK_T = { line:0, B:15, L:54, U:34, S:110, Y:70, V:0 };  // 厚み（紙の上の大きさ）。記号は吉田さんの凡例（CAD1.pdf）に合わせる
+const isChain = k => k in SK_T, isShape = k => 'BULY'.includes(k);
+let chainId = null, tap = null;                               // 今つないでいる線／押している指の位置
+const chain = () => items.find(i => i.id && i.id === chainId) || null;
+function skPath(c, pts, close) { c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); if (close) c.closePath(); c.stroke(); }
+function offPts(P, d, cl) {                                   // 折れ線を d だけ横へずらす（角は延長して合わせる）
+  const n = P.length, N = [];
+  for (let i = 0; i < (cl ? n : n - 1); i++) { const a = P[i], b = P[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; N.push([-(b[1] - a[1]) / L, (b[0] - a[0]) / L]); }
+  return P.map((p, i) => {
+    const u = cl ? N[(i - 1 + n) % n] : N[i - 1] || N[0], v = N[i] || N[N.length - 1], k = 1 + u[0] * v[0] + u[1] * v[1], m = d / Math.max(k, 0.25);
+    return [p[0] + (u[0] + v[0]) * m, p[1] + (u[1] + v[1]) * m];
+  });
+}
+function drawItem(c, it, from) {
+  c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = c.fillStyle = it.t === 'erase' ? '#fff' : it.c; c.lineWidth = it.w;
+  if (it.t === 'pen' || it.t === 'erase') {
+    const p = it.p, st = Math.max(0, (from || 0) - 1);
+    c.beginPath(); c.moveTo(p[st][0], p[st][1]); if (p.length === 1) c.lineTo(p[0][0] + 0.1, p[0][1]);
+    for (let i = st + 1; i < p.length; i++) c.lineTo(p[i][0], p[i][1]); c.stroke();
+  } else if (it.t === 'mark') {
+    const [x0, y0] = it.a, [x1, y1] = it.b;
+    c.setLineDash([14, 10]); c.beginPath(); c.ellipse((x0 + x1) / 2, (y0 + y1) / 2, Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, 0, 0, 7); c.stroke();
+    c.font = 'bold 34px sans-serif'; c.fillText(it.s, Math.max(x0, x1) - 10, Math.min(y0, y1) + 24);
+  } else if (it.sec) drawSection(c, it);
+  else if (it.pts.length > 1) drawChain(c, it);
+  c.restore();
+}
+function drawChain(c, it) {
+  const P = it.pts, cl = it.cl, g = it.flip ? -1 : 1, T = it.T, n = P.length, z = it.z || 1;      // z＝拡大図での倍率
+  const par = d => skPath(c, offPts(P, d * g, cl), cl);
+  // 線に沿って step おきに f(点, 進む向き, 厚みの向き)
+  const along = (Q, step, f) => { for (let i = 0; i < (cl ? n : n - 1); i++) {
+    const a = Q[i], b = Q[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1) continue;
+    const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], v = [-u[1] * g, u[0] * g], k = Math.max(1, Math.round(L / step));
+    for (let j = 0; j < k; j++) { const s = (j + 0.5) * L / k; f([a[0] + u[0] * s, a[1] + u[1] * s], u, v, L / k); } } };
+  const half = (q, v, r, fill) => { const a = Math.atan2(v[1], v[0]); c.beginPath(); c.arc(q[0], q[1], r, a - Math.PI / 2, a + Math.PI / 2); fill ? c.fill() : c.stroke(); };
+  if (it.t !== 'line') c.lineWidth = Math.min(it.w, 4);
+  par(0);
+  const thin = c.lineWidth * 0.7;
+  if (it.t === 'B') {
+    par(T); const O = offPts(P, T * g, cl); P.forEach((p, i) => skPath(c, [p, O[i]]));
+    c.lineWidth = thin; for (let i = 0; i < (cl ? n : n - 1); i++) {
+      const a = P[i], b = P[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], k = Math.round(L / (T * 4));
+      for (let j = 1; j < k; j++) { const q = [a[0] + u[0] * L * j / k, a[1] + u[1] * L * j / k]; skPath(c, [q, [q[0] - u[1] * g * T, q[1] + u[0] * g * T]]); } }
+  }
+  if (it.t === 'U') [0.2, 0.8, 1].forEach(f => par(T * f));
+  if (it.t === 'L') [0.83, 1].forEach(f => par(T * f));
+  if (it.t === 'S') {
+    par(T); c.lineWidth = thin;
+    along(P, T * 0.62, (q, u, v, w) => { const at = (s, d) => [q[0] + u[0] * s + v[0] * d, q[1] + u[1] * s + v[1] * d];
+      [[.043, .37], [.135, .185], [.226, .093], [.317, .047]].forEach(([d, h]) => skPath(c, [at(-w * h, T * d), at(w * h, T * d)])); skPath(c, [at(0, T * .317), at(0, T * .957)]); });
+  }
+  if (it.t === 'Y') {
+    par(T); c.lineWidth = Math.min(thin, 2) * z;
+    along(P, 34 * z, (q, u, v) => [10, 6.5, 3].forEach(r => half(q, v, r * z)));
+    along(offPts(P, T * g, cl), 34 * z, (q, u, v) => { half(q, [-v[0], -v[1]], 7 * z); half(q, [-v[0], -v[1]], 3 * z, 1); });
+  }
+  if (it.t === 'V') along(P, 26 * z, (q, u, v) => half(q, v, 6 * z, 1));
+}
+// 断面：なぞった四角の中に形を描く。逆向きになぞると左右が反転
+function drawSection(c, it) {
+  const X = f => it.a[0] + (it.b[0] - it.a[0]) * f, top = Math.min(it.a[1], it.b[1]), H = Math.abs(it.b[1] - it.a[1]), P = l => l.map(([x, y]) => [X(x), top + H * y]);
+  if (it.t === 'B') { [0, .2, .4, .6].forEach(y => skPath(c, P([[.3, y], [.7, y], [.7, y + .2], [.3, y + .2]]), true)); skPath(c, P([[0, .8], [1, .8], [1, 1], [0, 1]]), true); }
+  if (it.t === 'U') skPath(c, P([[0, 0], [.16, 0], [.2, .8], [.8, .8], [.84, 0], [1, 0], [1, 1], [0, 1]]), true);
+  if (it.t === 'L') skPath(c, P([[0, 0], [.2, 0], [.26, .62], [1, .5], [1, 1], [0, 1]]), true);
+  if (it.t === 'Y') skPath(c, P([[0, 0], [.18, 0], [.24, .84], [1, .84], [1, 1], [0, 1]]), true);
+}
 function padRedraw() {
   pctx.fillStyle = '#fff'; pctx.fillRect(0, 0, pad.width, pad.height);
   if (bgImg) pctx.drawImage(bgImg, 0, 0, pad.width, pad.height);
-  strokes.forEach(s => drawSeg(s, 0));
+  items.forEach(i => drawItem(pctx, i));
+  if (curItem) drawItem(pctx, curItem);
+  const ch = chain(), dot = (p, r) => { pctx.beginPath(); pctx.arc(p[0], p[1], r, 0, 7); pctx.fill(); };
+  pctx.save(); pctx.fillStyle = '#f0b400';                     // 黄色い点＝次のタップがつながる所（保存する画像には入れない）
+  if (ch) dot(ch.pts[ch.pts.length - 1], 9);
+  if (tap) { pctx.globalAlpha = 0.5; dot(tap.p, 16); pctx.globalAlpha = 1; drawItem(pctx, tapPreview()); }
+  pctx.restore();
 }
-function drawSeg(s, from) {
-  pctx.save(); pctx.lineCap = 'round'; pctx.lineJoin = 'round';
-  pctx.strokeStyle = s.erase ? '#fff' : s.c; pctx.lineWidth = s.erase ? s.w * 4 : s.w;
-  pctx.beginPath();
-  const p = s.p, st = Math.max(0, from - 1);
-  pctx.moveTo(p[st][0], p[st][1]);
-  if (p.length === 1) pctx.lineTo(p[0][0] + 0.1, p[0][1]);
-  for (let i = st + 1; i < p.length; i++) pctx.lineTo(p[i][0], p[i][1]);
-  pctx.stroke(); pctx.restore();
+function tapPreview() {
+  const ch = chain();
+  if (ch) return Object.assign({}, ch, { pts: ch.pts.concat([tap.p]) });
+  return { t: skTool, c: penColor, w: penW, T: SK_T[skTool], pts: tap.far ? [tap.s, tap.p] : [tap.p] };
 }
-function padPos(e) { const r = pad.getBoundingClientRect(); return [(e.clientX - r.left) * pad.width / r.width, (e.clientY - r.top) * pad.height / r.height]; }
+function setBg(data) {                                       // 下敷きの画像（読み込み終わるまで待てる）
+  skBg = data || ''; bgImg = null;
+  if (!skBg) { padRedraw(); return Promise.resolve(); }
+  const my = skBg;
+  return new Promise(ok => { const im = new Image(); im.onload = () => { if (skBg === my) { bgImg = im; padRedraw(); } ok(); }; im.onerror = ok; im.src = my; });
+}
+function padPos(e) { const r = pad.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * pad.width / r.width), Math.round((e.clientY - r.top) * pad.height / r.height)]; }
+function skSnap(p, a) {                                      // ほかの線の端・水平・垂直に吸い付ける
+  let best = null, bd = 30;
+  items.forEach(i => (i.pts || []).forEach((q, j) => { if (i.id === chainId && j === i.pts.length - 1) return; const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < bd) { bd = d; best = q; } }));
+  if (best) return best.slice();
+  if (a) { const dx = Math.abs(p[0] - a[0]), dy = Math.abs(p[1] - a[1]); if (dy < dx * 0.07) return [p[0], a[1]]; if (dx < dy * 0.07) return [a[0], p[1]]; }
+  return p;
+}
+function skPush() { skHist.push(items.slice()); if (skHist.length > 60) skHist.shift(); padDirty = true; }
 pad.addEventListener('pointerdown', e => {
   if (e.pointerType === 'pen') penSeen = true;
-  if (penSeen && e.pointerType === 'touch') return;
-  e.preventDefault(); pad.setPointerCapture(e.pointerId);
-  curStroke = { c: penColor, w: penW, erase: erasing, p: [padPos(e)] };
-  strokes.push(curStroke); drawSeg(curStroke, 0); padDirty = true; skState();
+  if ((penSeen && e.pointerType === 'touch') || curItem || tap) return;
+  e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch(_) {} curPtr = e.pointerId;
+  const p = padPos(e), sec = isShape(skTool) && skView === 'sec';
+  if (isChain(skTool) && !sec) { const ch = chain(), q = skSnap(p, ch && ch.pts[ch.pts.length - 1]); tap = { s: q, p: q, sx: p, far: false }; return padRedraw(); }
+  if (skTool === 'pen' || skTool === 'erase') { curItem = { t: skTool, c: penColor, w: skTool === 'erase' ? penW * 5 : penW, p: [p] }; drawItem(pctx, curItem); }
+  else { const a = p; curItem = { t: skTool === 'zoom' ? 'mark' : skTool, c: skTool === 'zoom' ? '#d22222' : penColor, w: skTool === 'zoom' ? 5 : penW, a, b: a.slice(), s: '' };
+    if (isShape(skTool)) { curItem.sec = 1; } }
 });
 pad.addEventListener('pointermove', e => {
-  if (!curStroke) return;
-  const n = curStroke.p.length;
-  (e.getCoalescedEvents ? e.getCoalescedEvents() : [e]).forEach(x => curStroke.p.push(padPos(x)));
-  drawSeg(curStroke, n);
+  if (tap && e.pointerId === curPtr) {
+    const p = padPos(e), ch = chain(); if (Math.hypot(p[0] - tap.sx[0], p[1] - tap.sx[1]) > 30) tap.far = true;
+    if (tap.far) tap.p = skSnap(p, ch ? ch.pts[ch.pts.length - 1] : tap.s);
+    return padRedraw();
+  }
+  if (!curItem || e.pointerId !== curPtr) return;
+  if (curItem.p) { const n = curItem.p.length, ev = e.getCoalescedEvents ? e.getCoalescedEvents() : []; (ev.length ? ev : [e]).forEach(x => curItem.p.push(padPos(x))); drawItem(pctx, curItem, n); return; }
+  const p = padPos(e); curItem.b = p; padRedraw();
 });
-['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => pad.addEventListener(ev, () => { curStroke = null; }));
-document.querySelectorAll('#tools button[data-c]').forEach(b => b.onclick = () => {
-  penColor = b.dataset.c; erasing = false; $('eraser').classList.remove('on');
-  document.querySelectorAll('#tools button[data-c]').forEach(x => x.classList.toggle('on', x === b));
-});
-document.querySelectorAll('#tools button[data-w]').forEach(b => b.onclick = () => {
-  penW = +b.dataset.w; document.querySelectorAll('#tools button[data-w]').forEach(x => x.classList.toggle('on', x === b));
-});
-$('eraser').onclick = () => { erasing = !erasing; $('eraser').classList.toggle('on', erasing); };
-function padUndo() { strokes.pop(); padRedraw(); }
-function padClear() { strokes = []; bgImg = null; padDirty = true; padRedraw(); skState(); }
+['pointerup', 'pointercancel'].forEach(ev => pad.addEventListener(ev, e => {
+  if (tap && e.pointerId === curPtr) { const T = tap; tap = null; if (ev === 'pointerup') { if (!chain() && T.far) skAdd(T.s); skAdd(T.p); } return padRedraw(); }
+  if (!curItem || e.pointerId !== curPtr) return;
+  const it = curItem; curItem = null;
+  if (ev === 'pointercancel') return padRedraw();
+  if (it.a && Math.hypot(it.b[0] - it.a[0], it.b[1] - it.a[1]) < 20) { padRedraw(); return toast(it.t === 'mark' ? '拡大したい所を囲むようになぞってください' : '始まりから終わりまでなぞってください'); }
+  if (it.t === 'mark') return makeZoom(it);
+  skPush(); items.push(it); padRedraw(); skState();
+}));
+// タップした点を、今の線につなぐ
+function skAdd(p) {
+  let ch = chain(); const near = (a, b, d) => Math.hypot(a[0] - b[0], a[1] - b[1]) < d;
+  if (!ch) {
+    const i = items.findIndex(x => x.t === skTool && x.pts && !x.cl && (near(x.pts[0], p, 4) || near(x.pts[x.pts.length - 1], p, 4)));
+    skPush(); items = items.slice();
+    if (i >= 0) {                                             // 同じ種類の線の端をタップ → その続きから
+      const o = Object.assign({}, items[i]); if (!near(o.pts[o.pts.length - 1], p, 4)) { o.pts = o.pts.slice().reverse(); o.flip = !o.flip; }
+      o.id = o.id || 'c' + Date.now().toString(36); items[i] = o; chainId = o.id; toast('この線の続きからつなぎます');
+    } else { chainId = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); items.push({ t: skTool, id: chainId, c: penColor, w: penW, T: SK_T[skTool], pts: [p] }); }
+  } else {
+    const L = ch.pts[ch.pts.length - 1];
+    if (near(L, p, 20)) { if (ch.pts.length > 1) { skEnd(); toast('ここで区切りました'); } return; }
+    skPush();
+    if (ch.pts.length > 2 && near(ch.pts[0], p, 4)) { skSet(ch, { cl: true }); chainId = null; toast('閉じた形にしました'); }
+    else skSet(ch, { pts: ch.pts.concat([p]) });
+  }
+  renderSkTools(); skState();
+}
+function skSet(o, v) { const i = items.indexOf(o); items = items.slice(); items[i] = Object.assign({}, o, v); return items[i]; }
+function skEnd() {                                           // 線を区切る（点1つだけなら捨てる）
+  const ch = chain(); chainId = null;
+  if (ch && ch.pts.length < 2) items = items.filter(i => i !== ch);
+  renderSkTools(); padRedraw();
+}
+const skTarget = () => chain() || items.slice().reverse().find(i => i.pts && i.t !== 'line' || i.sec) || null;
+function skFlip() {
+  const o = skTarget(); if (!o) return toast('反転する線がありません');
+  skPush(); skSet(o, o.sec ? { a: [o.b[0], o.a[1]], b: [o.a[0], o.b[1]] } : { flip: !o.flip }); padRedraw(); skState();
+}
+function skWide(f) {
+  const o = skTarget(); if (!o || !o.T) return toast('幅のある線がありません');
+  skPush(); skSet(o, { T: Math.max(8, Math.min(600, o.T * f)) }); padRedraw(); skState();
+}
+function skColor(c) { penColor = c; if (skTool === 'erase') skTool = 'pen'; const ch = chain(); if (ch) { skPush(); skSet(ch, { c }); padRedraw(); } renderSkTools(); }
+function skWeight(w) { penW = w; const ch = chain(); if (ch) { skPush(); skSet(ch, { w }); padRedraw(); } renderSkTools(); }
+function padUndo() { if (!skHist.length) return toast('これ以上戻せません'); items = skHist.pop(); if (!chain()) chainId = null; padDirty = true; renderSkTools(); padRedraw(); skState(); }
+function padClear() { dialog('<h3>紙の中身を全部消しますか？</h3>', () => { skPush(); items = []; chainId = null; setBg(''); renderSkTools(); skState(); }); }
+function setSkTool(k) {
+  const ch = chain(); skTool = k;
+  if (ch && isChain(k) && ch.t !== k) { skPush(); skSet(ch, { t: k, T: SK_T[k] }); padRedraw(); }     // つないでいる途中なら、その線の種類が変わる
+  else if (ch && !isChain(k)) skEnd();
+  renderSkTools();
+}
+function renderSkTools() {
+  const ch = chain(), plan = isChain(skTool) && !(isShape(skTool) && skView === 'sec');
+  $('skTools').innerHTML = SK_TOOLS.map(([k, n]) => `<button class="${k === skTool ? 'on' : ''}" onclick="setSkTool('${k}')">${n}</button>`).join('');
+  $('skOpts').innerHTML = COLORS.map(([c, n]) => `<button class="swatch ${c === penColor ? 'on' : ''}" title="${n}" aria-label="${n}" style="background:${c}" onclick="skColor('${c}')"></button>`).join('') +
+    [[3,'細'],[6,'中'],[12,'太']].map(([w, n]) => `<button class="${w === penW ? 'on' : ''}" onclick="skWeight(${w})">${n}</button>`).join('') +
+    (isChain(skTool) ? `<button class="go" ${ch ? '' : 'disabled style="opacity:.35"'} onclick="skEnd()">✓ 区切る</button>` : '') +
+    (isChain(skTool) && skTool !== 'line' ? `<button onclick="skFlip()">⇄ 反転</button>` : '') + (plan && SK_T[skTool] ? `<button onclick="skWide(0.8)">幅 −</button><button onclick="skWide(1.25)">幅 ＋</button>` : '') +
+    (isShape(skTool) ? `<button class="${skView === 'sec' ? 'on' : ''}" onclick="skEnd();skView=skView==='sec'?'plan':'sec';renderSkTools()">断面</button>` : '') +
+    `<button onclick="padUndo()">↶ 戻す</button><button class="del" onclick="padClear()">全部消す</button>`;
+  $('skHelp').textContent = skTool === 'zoom' ? '拡大したい所を、角から角へなぞって囲む → 拡大した新しい紙ができます'
+    : plan ? (ch ? '次の点をタップ → 線がつながる。最後の点をもう一度タップで区切り、最初の点をタップで閉じる' : '紙をタップしていくと線がつながります。' + (skTool === 'S' || skTool === 'Y' ? '上端（法肩・天端）の線を置いてください' : ''))
+    : isChain(skTool) ? '角から角へなぞると、その大きさで断面を描きます' : '';
+}
+const skById = id => S.sketches.find(x => x.id === id);
 function skState() {
-  const sk = editingSketch && S.sketches.find(x => x.id === editingSketch);
+  const sk = editingSketch && skById(editingSketch);
   $('sk_state').textContent = (sk ? `「${sk.title || '無題'}」を編集中` : '新しい紙') + (padDirty ? '（未保存）' : '');
+  const par = sk && sk.parent && skById(sk.parent), kids = sk ? S.sketches.filter(x => x.parent === sk.id) : [];
+  $('skLinks').innerHTML = (par ? `<button onclick="openSketch('${par.id}')">← 元の図「${esc(par.title || '無題')}」</button>` : '') + kids.map(k => `<button onclick="openSketch('${k.id}')">🔍 拡大図${esc(k.letter)}</button>`).join('');
 }
 function fillPointSelect(sel) {
-  $('sk_point').innerHTML = `<option value="">（点に付けない）</option>` +
-    S.points.slice(-40).reverse().map(p => `<option value="${p.no}" ${String(p.no) === String(sel) ? 'selected' : ''}>${p.no} ${esc(p.name)}</option>`).join('');
+  const L = S.points.slice(-40).reverse(), q = sel && S.points.find(p => String(p.no) === String(sel)); if (q && !L.includes(q)) L.push(q);
+  $('sk_point').innerHTML = `<option value="">（点に付けない）</option>` + L.map(p => `<option value="${p.no}" ${String(p.no) === String(sel) ? 'selected' : ''}>${p.no} ${esc(p.name)}</option>`).join('');
+}
+function skOld(i) { return i.a && i.t !== 'mark' && !i.sec ? { t: i.t, c: i.c, w: i.w, T: i.T || 0, flip: i.flip, pts: [i.a, i.b] } : i; }   // v0.8の部品を今の形に
+function skLoad(sk) {
+  items = sk && sk.items ? sk.items.map(skOld) : []; skHist = []; curItem = null; tap = null; chainId = null; padDirty = false; editingSketch = sk ? sk.id : null;
+  $('sk_title').value = sk ? sk.title || '' : '';
+  if (S) { fillPointSelect(sk ? sk.pointNo : S.points.length ? S.points[S.points.length - 1].no : ''); skState(); }
+  renderSkTools();
+  return setBg(sk ? (sk.items ? sk.bg : sk.data) : '');
 }
 function newSketch(force) {
-  if (!force && padDirty) {
-    return dialog('<h3>保存していない手書きがあります</h3><p>消して新しい紙にしますか？</p>', () => { padDirty = false; newSketch(true); });
-  }
-  strokes = []; bgImg = null; editingSketch = null; padDirty = false;
-  $('sk_title').value = ''; if (S) fillPointSelect(S.points.length ? S.points[S.points.length - 1].no : '');
-  padRedraw(); if (S) skState();
+  if (!force && padDirty) return dialog('<h3>保存していない手書きがあります</h3><p>消して新しい紙にしますか？</p>', () => skLoad(null));
+  skLoad(null);
 }
-function saveSketch() {
-  const data = pad.toDataURL('image/png');
-  const title = $('sk_title').value.trim(), pointNo = $('sk_point').value;
-  let sk = editingSketch && S.sketches.find(x => x.id === editingSketch);
-  if (sk) Object.assign(sk, { data, title, pointNo, time: new Date().toISOString() });
-  else { sk = { id: 'K' + Date.now().toString(36), title, pointNo, data, time: new Date().toISOString() }; S.sketches.push(sk); editingSketch = sk.id; }
-  const img = new Image(); img.onload = () => { bgImg = img; strokes = []; padRedraw(); }; img.src = data;
-  padDirty = false; save(); renderSketchList(); skState(); toast('手書きメモを保存しました');
+function skStore() {
+  skEnd(); padRedraw();
+                                         // 今の紙を記録に入れて、その記録を返す
+  const v = { data: pad.toDataURL('image/png'), items: items.slice(), bg: skBg, title: $('sk_title').value.trim(), pointNo: $('sk_point').value, time: new Date().toISOString() };
+  let sk = editingSketch && skById(editingSketch);
+  if (sk) Object.assign(sk, v); else { sk = Object.assign({ id: 'K' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4) }, v); S.sketches.push(sk); editingSketch = sk.id; }
+  padDirty = false; return sk;
+}
+function saveSketch() { skStore(); save(); renderSketchList(); toast('手書きメモを保存しました'); }
+// 囲んだ所を拡大した新しい紙を作る。元の図には赤い丸と記号（A, B…）が付き、両方とも保存する
+async function makeZoom(m) {
+  skEnd();
+  let w = Math.max(Math.abs(m.b[0] - m.a[0]), Math.abs(m.b[1] - m.a[1]) * 4 / 3, 120); const cx = (m.a[0] + m.b[0]) / 2, cy = (m.a[1] + m.b[1]) / 2;
+  const h = w * pad.height / pad.width, x0 = cx - w / 2, y0 = cy - h / 2, k = pad.width / w;
+  const used = S.sketches.map(x => x.letter).filter(Boolean).concat(items.filter(i => i.t === 'mark').map(i => i.s));
+  let n = 0, letter; do { letter = String.fromCharCode(65 + n % 26) + (n >= 26 ? Math.floor(n / 26) : ''); n++; } while (used.includes(letter));
+  let bg = '';
+  if (bgImg) { const c = document.createElement('canvas'); c.width = pad.width; c.height = pad.height; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bgImg, -x0 * k, -y0 * k, pad.width * k, pad.height * k); bg = c.toDataURL('image/png'); }
+  const tr = p => [Math.round((p[0] - x0) * k), Math.round((p[1] - y0) * k)];
+  const kid = items.filter(i => i.t !== 'mark').filter(i => { const P = i.p || i.pts || [i.a, i.b], mg = i.T || i.w, xs = P.map(p => p[0]), ys = P.map(p => p[1]); return Math.max(...xs) + mg > x0 && Math.min(...xs) - mg < x0 + w && Math.max(...ys) + mg > y0 && Math.min(...ys) - mg < y0 + h; })
+    .map(i => { const o = Object.assign({}, i); if (i.p) o.p = i.p.map(tr); else if (i.pts) { o.pts = i.pts.map(tr); o.T = i.T * k; o.z = (i.z || 1) * k; } else { o.a = tr(i.a); o.b = tr(i.b); } if (i.t === 'erase') o.w = i.w * k; return o; });
+  skPush(); items.push(Object.assign({}, m, { s: letter })); padRedraw();
+  const par = skStore(); if (!par.title) par.title = 'スケッチ' + S.sketches.filter(x => !x.parent).length;
+  const child = { id: 'K' + Date.now().toString(36) + 'z' + letter, parent: par.id, letter, title: `拡大図${letter}（${par.title}）`, pointNo: par.pointNo, items: kid, bg, data: '', time: new Date().toISOString() };
+  S.sketches.push(child); skTool = 'pen';
+  await skLoad(child); child.data = pad.toDataURL('image/png');
+  save(); renderSketchList(); toast(`拡大図${letter} を作りました。ここに細かい寸法を書き込めます`);
 }
 function openSketch(id) {
-  const go = () => {
-    const sk = S.sketches.find(x => x.id === id); if (!sk) return;
-    const img = new Image(); img.onload = () => { bgImg = img; strokes = []; padRedraw(); }; img.src = sk.data;
-    editingSketch = id; padDirty = false; $('sk_title').value = sk.title || ''; fillPointSelect(sk.pointNo); skState();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  const go = () => { const sk = skById(id); if (!sk) return; skLoad(sk); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   if (padDirty) dialog('<h3>保存していない手書きがあります</h3><p>保存せずに開きますか？</p>', go); else go();
 }
 function deleteSketch(id) {
   dialog('<h3>この手書きメモを消しますか？</h3>', () => {
     S.sketches = S.sketches.filter(x => x.id !== id);
-    if (editingSketch === id) newSketch(true);
+    if (editingSketch === id) skLoad(null);
     save(); renderSketchList();
   });
 }
 function renderSketchList() {
+  renderSkTools();
   if (!padDirty && !editingSketch) fillPointSelect(S.points.length ? S.points[S.points.length - 1].no : $('sk_point').value);
   $('sketchList').innerHTML = S.sketches.slice().reverse().map(x => `<div><img src="${x.data}" onclick="openSketch('${x.id}')">
-    <b>${esc(x.title || '無題')}</b><br><span class="muted">${fmtTime(x.time)}${x.pointNo ? '・点 ' + esc(x.pointNo) : ''}</span>
+    <b>${x.parent ? '🔍 ' : ''}${esc(x.title || '無題')}</b><br><span class="muted">${fmtTime(x.time)}${x.pointNo ? '・点 ' + esc(x.pointNo) : ''}</span>
     <button class="ghost del" style="min-height:36px;padding:4px 8px" onclick="deleteSketch('${x.id}')">消す</button></div>`).join('') ||
     '<p class="muted">まだありません</p>';
   skState();
@@ -1274,7 +1463,8 @@ function download(name, text, type) {
 function fname(s, ext) { return `野帳_${(s.site || '現場').replace(/[\\/:*?"<>|\s]/g, '')}_${(s.date || '').replace(/-/g, '')}.${ext}`; }
 function buildCSV(s) {
   const q = v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const head = ['点番','点名','種類コード','種類','構造物ID','構造物','位置','測った面','幅m','器械点','器械高','目標高','メモ','時刻','結線先','ほかの結線先'];
+  const head = ['点番','点名','種類コード','種類','構造物ID','構造物','位置','測った面','幅m','器械点','器械高','目標高','メモ','時刻','結線先','ほかの結線先','転び'];
+  const bt = new Set(s.structs.filter(x => x.batter).map(x => x.id));
   const noOf = {}, lk = {}, ex = {};
   s.points.forEach(p => noOf[p.pid] = p.no);
   const put = (o, a, b) => { if (noOf[a] === undefined || noOf[b] === undefined) return; (o[a] = o[a] || []).push(noOf[b]); (o[b] = o[b] || []).push(noOf[a]); };
@@ -1285,7 +1475,7 @@ function buildCSV(s) {
   const lines = [head.join(',')].concat(s.points.map(p => { const su = sus[p.setup];
     return [p.no, p.name, p.code, p.tname || ALL[p.code]?.n || p.code, p.struct, p.label, ROLE_LABEL[p.role], p.face,
       wList(p).map(w => w.toFixed(3)).join('/'), su ? su.station : '', su ? su.ih : '', p.ht ?? '', p.memo, p.time,
-      edited.has(p.struct) ? ((lk[p.pid] || []).join('/') || 'なし') : '', (ex[p.pid] || []).join('/')].map(q).join(','); }));
+      edited.has(p.struct) ? ((lk[p.pid] || []).join('/') || 'なし') : '', (ex[p.pid] || []).join('/'), bt.has(p.struct) ? 'あり' : ''].map(q).join(','); }));
   return lines.join('\r\n') + '\r\n';
 }
 function exportCSV() { if (!S.points.length) return toast('記録がありません'); download(fname(S, 'csv'), '\ufeff' + buildCSV(S), 'text/csv'); toast('CSVを書き出しました'); }
