@@ -24,7 +24,7 @@
   .hbtn.err { background:var(--warn); color:#fff; font-weight:700; }
   .sitebtn { font-weight:700; font-size:17px; max-width:44vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .tabs { display:flex; gap:6px; padding:10px 12px 0; }
-  .tabs button { flex:1; border-radius:10px 10px 0 0; border-bottom:0; font-weight:700; }
+  .tabs button { flex:1 1 auto; white-space:nowrap; padding:10px 6px; border-radius:10px 10px 0 0; border-bottom:0; font-weight:700; }
   .bar { display:flex; gap:8px 14px; align-items:center; flex-wrap:wrap; background:#fff; border:1px solid var(--line); border-radius:0 0 10px 10px; padding:8px 12px; margin:0 12px; font-size:15px; }
   .bar b { font-size:20px; }
   .bar .ht button { min-height:40px; padding:6px 10px; }
@@ -71,11 +71,22 @@
   .pill { display:inline-block; font-size:12px; padding:2px 8px; border-radius:10px; background:var(--acc2); color:var(--acc); }
   .pill.warn { background:#fff2cc; color:#7a5c00; }
   svg.net { width:100%; height:300px; background:#fafbf9; border:1px solid var(--line); border-radius:8px; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .chips button { min-height:44px; padding:6px 12px; }
+  .chips button.done { color:var(--sub); background:#f1f2ef; }
+  .chips button.done.on, .chips button.on { background:var(--acc); color:#fff; }
+  .big small { display:block; font-size:12px; font-weight:400; opacity:.8; }
+  svg#plan { width:100%; height:min(62vh,640px); background:#fff; border:1px solid var(--line); border-radius:8px; touch-action:none; display:block; user-select:none; -webkit-user-select:none; }
+  .tray { display:flex; gap:6px; overflow-x:auto; padding:4px 0 8px; }
+  .tray button { flex:none; min-height:44px; padding:6px 10px; }
+  .tray button.on { background:var(--hl); color:var(--ink); border-color:var(--hl); font-weight:700; }
+  .plist > div { border-bottom:1px solid var(--line); padding:8px 0; }
   canvas#pad { width:100%; background:#fff; border:1px solid var(--line); border-radius:8px; touch-action:none; display:block; margin-bottom:10px; }
   .thumbs { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px,1fr)); gap:10px; }
   .thumbs div { font-size:13px; }
   .thumbs img { width:100%; border:1px solid var(--line); border-radius:6px; background:#fff; display:block; }
   .hidden { display:none !important; }
+  input.wbox.act { outline:3px solid var(--hl); }
   .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#222; color:#fff; padding:12px 20px; border-radius:24px; font-size:18px; opacity:0; transition:.2s; pointer-events:none; z-index:20; max-width:90vw; text-align:center; }
   .toast.show { opacity:.92; }
   dialog { border:0; border-radius:12px; padding:18px; width:min(560px,94vw); max-height:90vh; }
@@ -90,7 +101,7 @@
 <!-- ================= 初期画面（現場一覧） ================= -->
 <div id="startView">
   <header>
-    <strong style="font-size:19px">現況野帳</strong>
+    <strong style="font-size:19px">現況野帳</strong><span id="ver" style="font-size:13px;opacity:.8"></span>
     <span style="margin-left:auto"></span>
     <button id="sync0" class="hbtn" onclick="openSettings()">☁</button>
   </header>
@@ -132,6 +143,7 @@
   <div class="tabs">
     <button id="t_genkyo" onclick="setTab('genkyo')">現況</button>
     <button id="t_trav" onclick="setTab('trav')">トラバー</button>
+    <button id="t_plan" onclick="setTab('plan')">略図</button>
     <button id="t_sketch" onclick="setTab('sketch')">手書き</button>
   </div>
   <div class="bar" id="bar"></div>
@@ -171,6 +183,26 @@
       <div class="list" style="max-height:34vh"><table><thead><tr><th>器械点</th><th>後視</th><th>器械高</th><th>方法</th><th>前視</th><th>時刻</th></tr></thead><tbody id="setupBody"></tbody></table></div>
       <h2 style="margin-top:14px">トラバー点（タップで名前・点番を修正）</h2>
       <div class="list" style="max-height:30vh"><table><thead><tr><th>点番</th><th>点名</th><th>区分</th><th>メモ</th></tr></thead><tbody id="travBody"></tbody></table></div>
+    </section>
+
+    <!-- 略図（点を置いて、つなぐ） -->
+    <section id="L_plan" class="hidden">
+      <div class="row" id="planModes">
+        <button data-m="link" onclick="setPlanMode('link')">置く・つなぐ</button>
+        <button data-m="cut" onclick="setPlanMode('cut')">線を消す</button>
+        <button data-m="move" onclick="setPlanMode('move')">動かす</button>
+        <button onclick="planUndo()">↶ 戻す</button>
+        <span style="margin-left:auto"></span>
+        <button onclick="planZoom(0.75)">＋</button><button onclick="planZoom(1.33)">−</button><button onclick="planFit();renderPlan()">全体</button>
+      </div>
+      <p class="muted" id="planHelp" style="margin:0 0 6px"></p>
+      <div class="row" style="margin-bottom:2px"><span class="lbl">まだ置いていない点</span><select id="planFilter" onchange="planFilter=this.value;planSel=null;renderPlan()"></select></div>
+      <div class="tray" id="planTray"></div>
+      <svg id="plan"></svg>
+    </section>
+    <section id="R_plan" class="hidden">
+      <h2>つなぎ方（この通りに図面の線になります）</h2>
+      <div class="plist" id="planList"></div>
     </section>
 
     <!-- 手書き -->
@@ -227,6 +259,7 @@ const TYPES = [
     {c:'KF', n:'鋲', kind:'point', series:'k'}, {c:'KY', n:'ペイント', kind:'point', series:'k'} ]},
   { g:'標高（2001〜）', items:[ {c:'Z', n:'標高点', kind:'point', series:'z'} ]},
 ];
+const APP_VER = 'v0.7';
 const KIND_LABEL = { line:'線', wide:'幅あり', closed:'閉じる形', point:'単点' };
 const SERIES = { g:{label:'現況', start:1001}, k:{label:'境界', start:101}, z:{label:'標高', start:2001}, t:{label:'トラバー本線', start:1}, tb:{label:'トラバー枝', start:30} };
 const FACES = { N:'北面', E:'東面', S:'南面', W:'西面' };
@@ -265,7 +298,7 @@ function blankSite(info) {
     instrument: CFG.defaults.instrument, weather:'晴', memo:'',
     rev:0, sentRev:0, sentAt:'', syncErr:'',
     next:{ g:1001, k:101, z:2001, t:1, tb:30 }, seq:{}, structs:[], points:[], activeStruct:{}, cur:'B',
-    trav:[], setups:[], curSetup:null, ht: CFG.defaults.ht, sketches:[],
+    trav:[], setups:[], curSetup:null, ht: CFG.defaults.ht, sketches:[], plan:{ pos:{}, extra:[] },
   }, info || {});
 }
 function summary(s) { return { id:s.id, name:s.site, date:s.date, points:s.points.length, rev:s.rev||0, sentRev:s.sentRev||0, sentAt:s.sentAt||'', syncErr:s.syncErr||'' }; }
@@ -275,7 +308,12 @@ function storeSite(s) {                 // 容量不足のときは例外
   if (i < 0) IDX.sites.unshift(summary(s)); else IDX.sites[i] = summary(s);
   saveIdx();
 }
-function loadSite(id) { const s = readJSON(SITE_PREFIX + id); return s ? Object.assign(blankSite({ id }), s) : null; }
+function loadSite(id) {
+  const r = readJSON(SITE_PREFIX + id); if (!r) return null;
+  const s = Object.assign(blankSite({ id }), r);
+  s.points.forEach((p, i) => { if (!p.pid) p.pid = 'P' + i; });      // v0.6までの記録に、点の内部番号を付ける（点番を直しても結線が残るように）
+  return s;
+}
 // quiet=true は画面の状態だけの保存。記録が変わったときは rev を進めてドライブ送信の対象にする
 function save(quiet) {
   if (!S) return;
@@ -309,6 +347,10 @@ function rebuild() {
 }
 const t = () => ALL[cur];
 const ser = tp => (tp && tp.series) || 'g';
+// 幅（m）は最大4つ。古い記録は width 1つだけなので、どちらでも読めるようにする
+const wList = o => ((o.widths && o.widths.length) ? o.widths : (o.width ? [o.width] : [])).filter(w => w > 0);
+const wText = o => wList(o).map(w => (w * 100).toFixed(0)).join('・');
+let wActive = 0;
 const fmt3 = v => (v === '' || v == null || isNaN(v)) ? '—' : Number(v).toFixed(3);
 const num = v => { const x = parseFloat(String(v).normalize('NFKC')); return isNaN(x) ? null : x; };
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
@@ -327,6 +369,7 @@ function goStart() {
   $('n_system').innerHTML = SYSTEMS.map(s => `<option ${s === CFG.defaults.system ? 'selected' : ''}>${s}</option>`).join('');
   $('n_person').value = CFG.defaults.person || '';
   $('n_inst').value = CFG.defaults.instrument || '';
+  $('ver').textContent = APP_VER;
   renderSiteList(); renderSync();
   window.scrollTo(0, 0);
 }
@@ -364,7 +407,7 @@ function openSite(id, tab) {
   if (!s) { toast('記録が見つかりません'); IDX.sites = IDX.sites.filter(x => x.id !== id); saveIdx(); renderSiteList(); return; }
   S = s; cur = S.cur || 'B'; rebuild();
   IDX.current = id; saveIdx();
-  draft = {};
+  draft = {}; planHist = [];
   $('startView').classList.add('hidden'); $('mainView').classList.remove('hidden');
   setTab(tab || (S.setups.length ? 'genkyo' : 'trav'));
   newSketch(true);
@@ -406,11 +449,13 @@ function editSiteInfo() {
 // ===================================================================
 function setTab(tab) {
   TAB = tab;
-  ['genkyo','trav','sketch'].forEach(k => {
+  ['genkyo','trav','plan','sketch'].forEach(k => {
     $('t_' + k).classList.toggle('on', k === tab);
     $('L_' + k).classList.toggle('hidden', k !== tab);
     $('R_' + k).classList.toggle('hidden', k !== tab);
   });
+  $('bar').classList.toggle('hidden', tab === 'plan' || tab === 'sketch');   // 図を描く画面では器械点・目標高の帯を隠して広く使う
+  if (tab === 'plan') planEnter();
   renderAll();
 }
 function renderAll() {
@@ -419,6 +464,7 @@ function renderAll() {
   renderBar(); renderNext();
   if (TAB === 'genkyo') renderGenkyo();
   else if (TAB === 'trav') renderTrav();
+  else if (TAB === 'plan') renderPlan();
   else renderSketchList();
 }
 function curSetup() { return S && S.setups.find(x => x.id === S.curSetup) || null; }
@@ -454,10 +500,11 @@ function openStruct() {
   const id = S.activeStruct[cur];
   return S.structs.find(s => s.id === id && !s.closed) || null;
 }
-function newStruct(face, width) {
+function newStruct(face, widths) {
   const tp = t();
-  const n = S.structs.filter(s => s.code === cur).length + 1;
-  const s = { id: cur + '-' + n, code: cur, label: tp.n + n, face: face || '', width: width || 0, closed:false };
+  const n = Math.max(0, ...S.structs.filter(s => s.code === cur).map(s => +s.id.split('-').pop() || 0)) + 1;
+  widths = widths || [];
+  const s = { id: cur + '-' + n, code: cur, label: tp.n + n, face: face || '', widths, width: widths[0] || 0, closed:false };
   S.structs.push(s); S.activeStruct[cur] = s.id; return s;
 }
 function nextName(tp) { return tp.c + ((S.seq[tp.c] || 0) + 1); }
@@ -468,25 +515,26 @@ function record(role) {
   let s = null;
   if (tp.kind !== 'point') {
     s = openStruct();
-    if (role === 'start' || !s) {
-      if (s && role === 'start') s.closed = true;       // 前の構造物を区切る
+    if (!s) {
       const face = tp.kind === 'wide' ? ($('face')?.value || '') : '';
-      const w = tp.kind === 'wide' ? Number($('width')?.value || 0) : 0;
+      const ws = tp.kind === 'wide' ? [0, 1, 2, 3].map(i => num($('w' + i)?.value ?? '')).filter(v => v > 0).map(v => v / 100) : [];
       if (tp.kind === 'wide' && !face) { toast('先に「測った面」を選んでください'); return; }
-      s = newStruct(face, w / 100);
+      s = newStruct(face, ws);
       role = 'start';
     }
   }
   const sr = ser(tp);
   const no = S.next[sr];
   S.seq[tp.c] = (S.seq[tp.c] || 0) + 1;
-  const p = { no, name: tp.c + S.seq[tp.c], code: tp.c, tname: tp.n, series: sr, struct: s ? s.id : '', label: s ? s.label : tp.n,
-              role, face: s ? s.face : '', width: s ? s.width : 0, setup: S.curSetup || '', ht: S.ht, memo:'', time: new Date().toISOString() };
+  const prev = s && S.points.filter(q => q.struct === s.id).pop();
+  const p = { pid: 'P' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), no, name: tp.c + S.seq[tp.c], code: tp.c, tname: tp.n, series: sr, struct: s ? s.id : '', label: s ? s.label : tp.n,
+              role, face: s ? s.face : '', widths: s ? wList(s) : [], width: s ? s.width : 0, setup: S.curSetup || '', ht: S.ht, memo:'', time: new Date().toISOString() };
   S.points.push(p);
+  if (s && s.links && prev) s.links.push([prev.pid, p.pid]);      // 略図でつないだ構造物に足したときは、ひとまず直前の点とつなぐ
   S.next[sr] = no + 1;
   if (s && (role === 'end' || role === 'close')) s.closed = true;
   save(); renderAll();
-  toast(`${no}  ${p.name}  ${ROLE_LABEL[role]}　目標高 ${fmt3(p.ht)}` + (S.curSetup ? '' : '（器械点未設定）'));
+  toast(`${no}  ${p.name}  ${s ? s.label + ' の' : ''}${ROLE_LABEL[role]}　目標高 ${fmt3(p.ht)}` + (S.curSetup ? '' : '（器械点未設定）'));
   if (tp.c === 'M') editPoint(S.points.length - 1);   // その他マンホールはメモ必須
 }
 function undo() {
@@ -494,6 +542,7 @@ function undo() {
   if (!p) return;
   S.next[p.series || ser(ALL[p.code])] = p.no;
   S.seq[p.code] = Math.max(0, (S.seq[p.code] || 1) - 1);
+  planForget(p.pid);
   const s = S.structs.find(x => x.id === p.struct);
   if (s) {
     s.closed = false;
@@ -514,10 +563,14 @@ function renderGenkyo() {
   const s = openStruct();
   let h = '';
   if (tp.kind !== 'point') {
-    h += `<h2>② 構造物</h2><div class="struct">`;
+    const same = S.structs.filter(x => x.code === cur);
+    h += `<h2>② 構造物${same.length ? '（次の点を入れる先をタップ）' : ''}</h2>`;
+    if (same.length) h += `<div class="chips">` + same.map(x => `<button class="${x === s ? 'on' : ''} ${x.closed ? 'done' : ''}" onclick="switchStruct('${x.id}')">${esc(x.label)}<small>（${S.points.filter(p => p.struct === x.id).length}点${x.closed ? '・済' : ''}）</small></button>`).join('') +
+      `<button class="${s ? '' : 'on'}" onclick="switchStruct('')">＋ 新しい${esc(tp.n)}</button></div>`;
+    h += `<div class="struct">`;
     if (s) {
       const pts = S.points.filter(p => p.struct === s.id);
-      h += `<b>${esc(s.label)}</b>　<span class="muted">${s.face ? s.face + '（' + OFFSET[s.face] + 'に ' + (s.width * 100).toFixed(0) + 'cm オフセット）　' : ''}${pts.length}点（${esc(pts[0].name)}〜${esc(pts[pts.length-1].name)}）</span>`;
+      h += `<b>${esc(s.label)}</b>　<span class="muted">${s.face ? s.face + '（' + OFFSET[s.face] + (wText(s) ? 'に ' + wText(s) + 'cm オフセット）　' : '・オフセットなし）　') : ''}${pts.length}点（${esc(pts[0].name)}〜${esc(pts[pts.length-1].name)}）</span>`;
       h += `<div class="row" style="margin:8px 0 0"><button onclick="renameStruct()">名前を変える</button>${tp.kind === 'wide' ? '<button onclick="editStruct()">面・幅を直す</button>' : ''}<button onclick="endStruct()">この構造物を終える</button></div>`;
     } else {
       h += `<span class="muted">新しい${esc(tp.n)}を始めます${tp.kind === 'wide' ? '。測った面と幅を選んでから「始点」' : '。「始点」から'}</span>`;
@@ -525,26 +578,28 @@ function renderGenkyo() {
         h += `<div class="row" style="margin:8px 0 0"><label>測った面</label>` +
           Object.keys(FACES).map(f => `<button id="f_${f}" onclick="setFace('${f}')">${f}<br><small>（${OFFSET[f]}にオフセット）</small></button>`).join('') +
           `<input type="hidden" id="face"></div>
-          <div class="row" style="margin:0"><label>幅(cm)</label><input id="width" type="number" inputmode="numeric" style="width:100px" value="${S.lastWidth?.[cur] ?? (cur === 'B' ? 12 : '')}">` +
-          [10,12,15,20,30].map(w => `<button onclick="$('width').value=${w};saveWidth()">${w}</button>`).join('') + `</div>`;
+          <div class="row" style="margin:0"><label>幅(cm)</label>` +
+          [0, 1, 2, 3].map(i => `<input id="w${i}" class="wbox ${i === wActive ? 'act' : ''}" type="number" inputmode="decimal" style="width:78px" placeholder="${['幅①','幅②','幅③','幅④'][i]}" value="${lastW()[i] ?? ''}" onfocus="pickW(${i})" onchange="saveWidth()">`).join('') + `</div>
+          <div class="row" style="margin:6px 0 0"><span class="lbl">黄色の欄に</span>` +
+          [10,12,15,20,30,45,60].map(w => `<button onclick="setW(${w})">${w}</button>`).join('') + `<button class="ghost del" onclick="setW('')">消す</button></div>
+          <p class="muted" style="margin:0">幅は4つまで（例：12 と 30）。どれも測った面の反対側にオフセット</p>`;
       }
     }
     h += `</div>`;
   }
   $('structBox').innerHTML = h;
   if (S.lastFace?.[cur] && $('face')) setFace(S.lastFace[cur]);
-  if ($('width')) $('width').onchange = saveWidth;
 
   let roles;
   if (tp.kind === 'point') roles = [['single', '記録']];
   else if (!s) roles = [['start', '始点']];
-  else roles = [['bend','折れ'], ['mid','中点'], ['end','終点']].concat(tp.kind === 'closed' ? [['close','終点(閉じる)']] : []).concat([['start','始点(別の構造物)']]);
-  $('roles').innerHTML = roles.map(([r, l], i) => `<button class="big ${i === 0 ? 'go' : ''}" onclick="record('${r}')">${l}</button>`).join('');
+  else roles = [['bend','折れ'], ['mid','中点'], ['end','終点']].concat(tp.kind === 'closed' ? [['close','終点(閉じる)']] : []);
+  $('roles').innerHTML = roles.map(([r, l], i) => `<button class="big ${i === 0 ? 'go' : ''}" onclick="record('${r}')">${l}${tp.kind !== 'point' ? `<small>${s ? esc(s.label) + ' に' : '新しい' + esc(tp.n)}</small>` : ''}</button>`).join('');
 
   $('tbody').innerHTML = S.points.slice().reverse().map((p, i) => {
     const idx = S.points.length - 1 - i; const su = setupById(p.setup);
     return `<tr class="${i === 0 ? 'lastrow' : ''}" onclick="editPoint(${idx})"><td>${p.no}</td><td><b>${esc(p.name)}</b></td>
-      <td>${esc(p.label)}${p.face ? ' <small>' + p.face + '/' + (p.width * 100).toFixed(0) + 'cm</small>' : ''}</td><td>${ROLE_LABEL[p.role]}</td>
+      <td>${esc(p.label)}${p.face ? ' <small>' + p.face + '/' + (wText(p) || '0') + 'cm</small>' : ''}</td><td>${ROLE_LABEL[p.role]}</td>
       <td>${su ? esc(su.station) : '—'}</td><td>${fmt3(p.ht)}</td><td class="wrap">${esc(p.memo)}</td></tr>`;
   }).join('') || `<tr><td colspan="7" class="muted">まだ記録がありません</td></tr>`;
   $('count').textContent = S.points.length ? `${S.points.length}点` : '';
@@ -554,7 +609,30 @@ function setFace(f) {
   $('face').value = f; Object.keys(FACES).forEach(k => $('f_' + k)?.classList.toggle('on', k === f));
   S.lastFace = S.lastFace || {}; S.lastFace[cur] = f;
 }
-function saveWidth() { S.lastWidth = S.lastWidth || {}; S.lastWidth[cur] = Number($('width').value); save(true); }
+function lastW() {           // この種類で前回使った幅（cm）。古い記録は数字1つ
+  const v = S.lastWidth?.[cur];
+  if (Array.isArray(v)) return v;
+  if (typeof v === 'number' && v > 0) return [v];
+  return cur === 'B' ? [12] : [];
+}
+function saveWidth() {
+  S.lastWidth = S.lastWidth || {};
+  S.lastWidth[cur] = [0, 1, 2, 3].map(i => num($('w' + i)?.value ?? '')).map(v => v > 0 ? v : null);
+  save(true);
+}
+function pickW(i) { wActive = i; [0, 1, 2, 3].forEach(k => $('w' + k)?.classList.toggle('act', k === i)); }
+function setW(v) {
+  const el = $('w' + wActive); if (!el) return;
+  el.value = v; saveWidth();
+}
+function switchStruct(id) {
+  const s = S.structs.find(x => x.id === id);
+  S.activeStruct[cur] = id;
+  const was = s && s.closed;
+  if (s) s.closed = false;
+  save(!was); renderAll();
+  toast(s ? `${s.label} ${was ? 'を再開しました' : 'に切り替えました'}` : '新しい' + t().n + 'を始めます');
+}
 function endStruct() { const s = openStruct(); if (s) { s.closed = true; save(); renderAll(); toast(s.label + ' を終えました'); } }
 
 function editPoint(i) {
@@ -567,6 +645,7 @@ function editPoint(i) {
     <label class="f">点名（S7に打った点名に合わせる）</label><input name="nm" value="${esc(p.name)}">
     <label class="f">メモ（πの種類、電柱番号など）</label><textarea name="memo" rows="2">${esc(p.memo)}</textarea>
     <label class="f">位置</label><select name="role">${Object.entries(ROLE_LABEL).map(([k, v]) => `<option value="${k}" ${k === p.role ? 'selected' : ''}>${v}</option>`).join('')}</select>
+    ${p.struct ? `<label class="f">どの構造物の点か</label><select name="st">${S.structs.filter(x => x.code === p.code).map(x => `<option value="${x.id}" ${x.id === p.struct ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>` : ''}
     <label class="f">点番</label><input name="no" type="number" value="${p.no}">`,
     f => {
       const nh = f.ht.value.trim() === '' ? null : num(f.ht.value);
@@ -578,6 +657,7 @@ function editPoint(i) {
       } else p.ht = nh;
       p.setup = f.setup.value; p.name = f.nm.value.trim() || p.name; p.memo = f.memo.value; p.role = f.role.value;
       p.no = Number(f.no.value) || p.no;
+      if (f.st && f.st.value !== p.struct) movePoint(p, f.st.value);
       save(); renderAll();
     });
 }
@@ -594,9 +674,11 @@ function renameStruct() {
 function editStruct() {
   const s = openStruct(); if (!s) return;
   dialog(`<h3>${esc(s.label)}　面・幅</h3><label class="f">測った面</label><select name="f">${Object.keys(FACES).map(k => `<option value="${k}" ${k === s.face ? 'selected' : ''}>${k}（${OFFSET[k]}にオフセット）</option>`).join('')}</select>
-    <label class="f">幅(cm)</label><input name="w" type="number" value="${(s.width * 100).toFixed(0)}">`, f => {
-    s.face = f.f.value; s.width = Number(f.w.value) / 100;
-    S.points.forEach(p => { if (p.struct === s.id) { p.face = s.face; p.width = s.width; } }); save(); renderAll(); });
+    <label class="f">幅(cm)　4つまで（空欄は使わない）</label>
+    <div class="row">${[0, 1, 2, 3].map(i => `<input name="w${i}" inputmode="decimal" style="width:24%" value="${wList(s)[i] != null ? (wList(s)[i] * 100).toFixed(0) : ''}">`).join('')}</div>`, f => {
+    const ws = [0, 1, 2, 3].map(i => num(f['w' + i].value)).filter(v => v > 0).map(v => v / 100);
+    s.face = f.f.value; s.widths = ws; s.width = ws[0] || 0;
+    S.points.forEach(p => { if (p.struct === s.id) { p.face = s.face; p.widths = ws; p.width = s.width; } }); save(); renderAll(); });
 }
 function addMemo() { if (!S.points.length) return toast('先に点を記録してください'); editPoint(S.points.length - 1); }
 
@@ -850,6 +932,231 @@ function renderNet() {
 }
 
 // ===================================================================
+// 略図：点をざっくり置いて、点と点をつなぐ。つなぎ方は番号のデータで残り、作図スクリプトがその通りに線を引く
+//   構造物の中の線   … struct.links = [[点,点],…]（無いときは測った順）
+//   構造物をまたぐ線 … S.plan.extra
+// ===================================================================
+let planMode = 'link', planSel = null, planFrom = null, planFilter = '', planView = { x:0, y:0, w:800 }, planHist = [], planDrag = null, planPtr = new Map(), planPinch = null;
+const PCOL = ['#1f5f4e', '#1a5fd0', '#b3541e', '#7a3ea8', '#0f8a8a', '#a3195b', '#5b6b00'];
+const ptOf = pid => S.points.find(p => p.pid === pid);
+const structOf = p => p && p.struct ? S.structs.find(x => x.id === p.struct) : null;
+const sameLink = (l, a, b) => (l[0] === a && l[1] === b) || (l[0] === b && l[1] === a);
+function obsLinks(st) {                     // 測った順のつなぎ方
+  const ps = S.points.filter(p => p.struct === st.id), L = [];
+  for (let i = 1; i < ps.length; i++) L.push([ps[i-1].pid, ps[i].pid]);
+  if (ps.length > 2 && ps.some(p => p.role === 'close')) L.push([ps[ps.length-1].pid, ps[0].pid]);
+  return L;
+}
+const linksOf = st => st.links || obsLinks(st);
+function planForget(pid) {                  // 点を取り消したとき
+  delete S.plan.pos[pid];
+  S.plan.extra = S.plan.extra.filter(l => !l.includes(pid));
+  S.structs.forEach(x => { if (x.links) x.links = x.links.filter(l => !l.includes(pid)); });
+  planHist = []; planFrom = null; planSel = null;
+}
+function movePoint(p, sid) {                // 点を別の構造物へ移す
+  const from = structOf(p), to = S.structs.find(x => x.id === sid); if (!to) return;
+  if (from && from.links) {
+    const nb = from.links.filter(l => l.includes(p.pid)).map(l => l[0] === p.pid ? l[1] : l[0]);
+    from.links = from.links.filter(l => !l.includes(p.pid));
+    if (nb.length === 2 && !from.links.some(l => sameLink(l, nb[0], nb[1]))) from.links.push(nb);
+  }
+  const last = S.points.filter(q => q.struct === sid).pop();
+  p.struct = sid; p.label = to.label; p.face = to.face; p.widths = wList(to); p.width = to.width;
+  if (to.links && last) to.links.push([last.pid, p.pid]);
+  if (from && !S.points.some(q => q.struct === from.id)) { S.structs = S.structs.filter(x => x !== from); if (S.activeStruct[from.code] === from.id) delete S.activeStruct[from.code]; }
+  planHist = [];
+  toast(`${p.name} を ${to.label} に移しました`);
+}
+function planSnap() {
+  planHist.push(JSON.stringify({ plan: S.plan, links: S.structs.map(x => [x.id, x.links || null]) }));
+  if (planHist.length > 40) planHist.shift();
+}
+function planUndo() {
+  const h = planHist.pop(); if (!h) return toast('これ以上戻せません');
+  const d = JSON.parse(h); S.plan = d.plan;
+  d.links.forEach(([id, l]) => { const x = S.structs.find(y => y.id === id); if (x) { if (l) x.links = l; else delete x.links; } });
+  planFrom = null; planSel = null; save(); renderPlan();
+}
+function planEnter() {
+  const last = S.points[S.points.length - 1];
+  planFilter = last && last.struct || ''; planFrom = null; planSel = null; planFit();
+}
+function setPlanMode(m) { planMode = m; planFrom = null; renderPlan(); }
+function planAspect() { const r = $('plan').getBoundingClientRect(); return r.width ? r.height / r.width : 0.7; }
+function planFit() {
+  const P = Object.values(S.plan.pos);
+  if (P.length < 2) { const c = P[0] || [400, 280]; planView = { x: c[0] - 400, y: c[1] - 280, w: 800 }; return; }
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const a = planAspect(), w = Math.max(x1 - x0 + 160, (y1 - y0 + 140) / a, 500);
+  planView = { x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - w * a / 2, w };
+}
+function planZoom(f) { const a = planAspect(), v = planView, w = Math.min(20000, Math.max(120, v.w * f)); planView = { x: v.x + (v.w - w) / 2, y: v.y + (v.w - w) * a / 2, w }; renderPlan(); }
+function planXY(e) { const r = $('plan').getBoundingClientRect(), k = planView.w / r.width; return [planView.x + (e.clientX - r.left) * k, planView.y + (e.clientY - r.top) * k]; }
+function planK() { return planView.w / ($('plan').getBoundingClientRect().width || 800); }   // 画面1pxぶんの長さ
+function planHit(xy) {
+  let best = null, bd = 28 * planK();
+  S.points.forEach(p => { const q = S.plan.pos[p.pid]; if (!q) return; const d = Math.hypot(q[0] - xy[0], q[1] - xy[1]); if (d < bd) { bd = d; best = p.pid; } });
+  return best;
+}
+function planAllLinks() {
+  const L = [];
+  S.structs.forEach(st => linksOf(st).forEach(l => L.push({ a: l[0], b: l[1], st })));
+  S.plan.extra.forEach(l => L.push({ a: l[0], b: l[1], st: null }));
+  return L;
+}
+function planHitLink(xy) {
+  let best = null, bd = 20 * planK();
+  planAllLinks().forEach(l => {
+    const A = S.plan.pos[l.a], B = S.plan.pos[l.b]; if (!A || !B) return;
+    const dx = B[0] - A[0], dy = B[1] - A[1], LL = dx * dx + dy * dy || 1;
+    const u = Math.max(0, Math.min(1, ((xy[0] - A[0]) * dx + (xy[1] - A[1]) * dy) / LL));
+    const d = Math.hypot(A[0] + u * dx - xy[0], A[1] + u * dy - xy[1]);
+    if (d < bd) { bd = d; best = l; }
+  });
+  return best;
+}
+function planWaiting() { return S.points.filter(p => !S.plan.pos[p.pid] && (!planFilter || p.struct === planFilter)); }
+function planPlace(xy) {
+  const p = ptOf(planSel); if (!p) return;
+  const w = planWaiting(), i = w.indexOf(p);
+  planSnap(); S.plan.pos[p.pid] = xy.map(v => Math.round(v * 10) / 10);
+  planSel = (w[i + 1] || w.find(q => q !== p) || {}).pid || null;      // 次の点へ
+  save(); renderPlan();
+}
+function planConnect(a, b) {
+  if (!a || !b || a === b) return;
+  const A = ptOf(a), B = ptOf(b), st = structOf(A);
+  const done = () => { planFrom = b; save(); renderPlan(); };      // 続けてタップすると B から次へつながる
+  if (!st || A.struct !== B.struct) {
+    if (S.plan.extra.some(l => sameLink(l, a, b))) { toast('もうつながっています'); planFrom = b; return renderPlan(); }
+    planSnap(); S.plan.extra.push([a, b]); return done();
+  }
+  if (!st.links) {
+    planFrom = null; renderPlan();
+    return dialog(`<h3>${esc(st.label)} を略図でつなぐ</h3><p>今は測った順でつながっています。</p>
+      <label class="chk"><input type="checkbox" name="clr" checked> 測った順の線は全部消して、自分でつなぐ</label>
+      <p class="muted">チェックを外すと、測った順の線を残したまま ${esc(A.name)}–${esc(B.name)} を足します</p>`, f => {
+      planSnap(); const obs = obsLinks(st);
+      st.links = f.clr.checked ? [] : obs;
+      if (!st.links.some(l => sameLink(l, a, b))) st.links.push([a, b]);
+      done();
+    });
+  }
+  if (st.links.some(l => sameLink(l, a, b))) { toast('もうつながっています'); planFrom = b; return renderPlan(); }
+  planSnap(); st.links.push([a, b]); done();
+}
+function planCut(l) {
+  planSnap();
+  if (l.st) { if (!l.st.links) l.st.links = obsLinks(l.st); l.st.links = l.st.links.filter(x => !sameLink(x, l.a, l.b)); }
+  else S.plan.extra = S.plan.extra.filter(x => !sameLink(x, l.a, l.b));
+  save(); renderPlan(); toast(`${ptOf(l.a).name}–${ptOf(l.b).name} の線を消しました`);
+}
+function planReset(id) {
+  const st = S.structs.find(x => x.id === id);
+  dialog(`<h3>${esc(st.label)} を測った順に戻しますか？</h3><p>略図でつないだ線は消えます。</p>`, () => { planSnap(); delete st.links; save(); renderPlan(); });
+}
+function planTap(xy) {
+  const h = planHit(xy);
+  if (planMode === 'cut') { const l = planHitLink(xy); if (l) planCut(l); return; }
+  if (planMode === 'move') return;
+  if (h) { if (planFrom && planFrom !== h) planConnect(planFrom, h); else { planFrom = planFrom === h ? null : h; renderPlan(); } return; }
+  if (planFrom) { planFrom = null; return renderPlan(); }
+  if (planSel) planPlace(xy);
+  else toast(S.points.length ? '置く点を上の一覧から選んでください' : '先に「現況」で点を記録してください');
+}
+(function planEvents() {
+  const el = $('plan');
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch(_) {}
+    planPtr.set(e.pointerId, [e.clientX, e.clientY]);
+    if (planPtr.size === 2) {                                        // 2本指：拡大・移動
+      if (planDrag && planDrag.move && planDrag.orig) S.plan.pos[planDrag.pid] = planDrag.orig;
+      planDrag = null; const [p, q] = [...planPtr.values()];
+      planPinch = { d: Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, c: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], v: { ...planView } };
+      return renderPlan();
+    }
+    if (planPtr.size > 2) return;
+    const xy = planXY(e), pid = planHit(xy);
+    planDrag = { pid, from: xy, sx: e.clientX, sy: e.clientY, moved: false, v: { ...planView } };
+  });
+  el.addEventListener('pointermove', e => {
+    if (!planPtr.has(e.pointerId)) return;
+    planPtr.set(e.pointerId, [e.clientX, e.clientY]);
+    const r = el.getBoundingClientRect();
+    if (planPinch && planPtr.size >= 2) {
+      const [p, q] = [...planPtr.values()], d = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, c = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], v = planPinch.v;
+      const w = Math.min(20000, Math.max(120, v.w * planPinch.d / d)), k0 = v.w / r.width, k1 = w / r.width;
+      planView = { w, x: v.x + (planPinch.c[0] - r.left) * k0 - (c[0] - r.left) * k1, y: v.y + (planPinch.c[1] - r.top) * k0 - (c[1] - r.top) * k1 };
+      return drawPlan();
+    }
+    const D = planDrag; if (!D) return;
+    if (!D.moved && Math.hypot(e.clientX - D.sx, e.clientY - D.sy) < 9) return;
+    D.moved = true;
+    if (planMode === 'move' && D.pid) {
+      if (!D.move) { D.move = true; D.orig = S.plan.pos[D.pid]; planSnap(); }
+      S.plan.pos[D.pid] = planXY(e).map(v => Math.round(v * 10) / 10); drawPlan();
+    } else if (planMode === 'link' && D.pid) { D.to = planXY(e); drawPlan(); }
+    else { const k = D.v.w / r.width; planView = { w: D.v.w, x: D.v.x - (e.clientX - D.sx) * k, y: D.v.y - (e.clientY - D.sy) * k }; drawPlan(); }
+  });
+  const up = e => {
+    if (!planPtr.has(e.pointerId)) return;
+    planPtr.delete(e.pointerId);
+    if (planPinch) { if (!planPtr.size) planPinch = null; planDrag = null; return; }
+    const D = planDrag; planDrag = null; if (!D) return;
+    if (e.type === 'pointercancel') { if (D.move) S.plan.pos[D.pid] = D.orig; return renderPlan(); }
+    if (!D.moved) return planTap(D.from);
+    if (D.move) { save(); return renderPlan(); }
+    if (planMode === 'link' && D.pid) { const to = planHit(planXY(e)); planFrom = null; if (to && to !== D.pid) planConnect(D.pid, to); else renderPlan(); }
+  };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+})();
+function planColor(st) { return st ? PCOL[S.structs.indexOf(st) % PCOL.length] : '#555'; }
+function drawPlan() {
+  const k = planK(), a = planAspect(), el = $('plan');
+  el.setAttribute('viewBox', `${planView.x} ${planView.y} ${planView.w} ${planView.w * a}`);
+  let g = '';
+  planAllLinks().forEach(l => {
+    const A = S.plan.pos[l.a], B = S.plan.pos[l.b]; if (!A || !B) return;
+    const auto = l.st && !l.st.links;
+    g += `<line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" stroke="${planColor(l.st)}" stroke-width="${(auto ? 2 : 4) * k}" ${auto ? `stroke-dasharray="${7 * k} ${5 * k}"` : ''}/>`;
+  });
+  if (planDrag && planDrag.to) { const A = S.plan.pos[planDrag.pid]; g += `<line x1="${A[0]}" y1="${A[1]}" x2="${planDrag.to[0]}" y2="${planDrag.to[1]}" stroke="#f0b400" stroke-width="${5 * k}"/>`; }
+  S.points.forEach(p => {
+    const q = S.plan.pos[p.pid]; if (!q) return;
+    const on = planFrom === p.pid || (planDrag && planDrag.pid === p.pid && planDrag.moved), c = planColor(structOf(p));
+    g += `<circle cx="${q[0]}" cy="${q[1]}" r="${(on ? 13 : 9) * k}" fill="${on ? '#f0b400' : '#fff'}" stroke="${c}" stroke-width="${3 * k}"/>
+      <text x="${q[0] + 14 * k}" y="${q[1] - 8 * k}" font-size="${16 * k}" font-weight="700" fill="${c}">${esc(p.name)}</text>
+      <text x="${q[0] + 14 * k}" y="${q[1] + 8 * k}" font-size="${12 * k}" fill="#6b746f">${p.no}</text>`;
+  });
+  if (!Object.keys(S.plan.pos).length) g += `<text x="${planView.x + 20 * k}" y="${planView.y + 36 * k}" font-size="${15 * k}" fill="#6b746f">ここをタップすると、黄色の点が置かれます</text>`;
+  el.innerHTML = g;
+}
+function renderPlan() {
+  if (!S) return;
+  document.querySelectorAll('#planModes button[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === planMode));
+  if (planFilter && !S.structs.some(x => x.id === planFilter)) planFilter = '';
+  $('planFilter').innerHTML = `<option value="">全部</option>` + S.structs.map(x => `<option value="${x.id}" ${x.id === planFilter ? 'selected' : ''}>${esc(x.label)}</option>`).join('');
+  const w = planWaiting();
+  if (!w.some(p => p.pid === planSel)) planSel = w.length ? w[0].pid : null;
+  $('planTray').innerHTML = w.map(p => `<button class="${p.pid === planSel ? 'on' : ''}" onclick="planSel='${p.pid}';planFrom=null;setPlanMode('link')">${esc(p.name)} <small>${p.no}</small></button>`).join('') || '<span class="muted">なし（全部置きました）</span>';
+  const from = ptOf(planFrom), sel = ptOf(planSel);
+  $('planHelp').textContent = planMode === 'cut' ? '消したい線をタップ' : planMode === 'move' ? '点をドラッグで移動。何もない所をドラッグで画面を動かす'
+    : from ? `${from.name} から、つなぐ点をタップ（続けてタップすると順につながる。何もない所をタップで終わり）`
+    : (sel ? `紙をタップ → ${sel.name} を置く。` : '') + '点をタップして次の点をタップ（またはなぞる）→ つなぐ';
+  const nm = pid => esc((ptOf(pid) || {}).name || '?');
+  $('planList').innerHTML = S.structs.map(st => {
+    const ps = S.points.filter(p => p.struct === st.id), L = linksOf(st), lone = ps.filter(p => !L.some(l => l.includes(p.pid)));
+    return `<div><b style="color:${planColor(st)}">${esc(st.label)}</b> <span class="pill">${st.links ? '略図でつなぐ' : '測った順'}</span>
+      <div style="font-size:15px;margin-top:4px">${st.links ? (L.map(l => nm(l[0]) + '–' + nm(l[1])).join('、') || '線なし') : ps.map(p => esc(p.name)).join('→') + (ps.length > 2 && ps.some(p => p.role === 'close') ? '→' + esc(ps[0].name) : '')}</div>
+      ${st.links && lone.length ? `<div style="color:var(--warn);font-size:14px">つながっていない点：${lone.map(p => esc(p.name)).join('・')}</div>` : ''}
+      ${st.links ? `<button class="ghost" style="min-height:38px;padding:4px 8px;margin-top:4px" onclick="planReset('${st.id}')">測った順に戻す</button>` : ''}</div>`;
+  }).join('') + (S.plan.extra.length ? `<div><b>構造物をまたぐ線・単点どうしの線</b><div style="font-size:15px">${S.plan.extra.map(l => nm(l[0]) + '–' + nm(l[1])).join('、')}</div></div>` : '') ||
+    '<p class="muted">まだ構造物がありません</p>';
+  drawPlan();
+}
+
+// ===================================================================
 // 手書きメモ（指・ペン。iPadでペンを使うと、手のひらのタッチは無視）
 // ===================================================================
 const pad = $('pad'), pctx = pad.getContext('2d');
@@ -967,11 +1274,18 @@ function download(name, text, type) {
 function fname(s, ext) { return `野帳_${(s.site || '現場').replace(/[\\/:*?"<>|\s]/g, '')}_${(s.date || '').replace(/-/g, '')}.${ext}`; }
 function buildCSV(s) {
   const q = v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const head = ['点番','点名','種類コード','種類','構造物ID','構造物','位置','測った面','幅m','器械点','器械高','目標高','メモ','時刻'];
+  const head = ['点番','点名','種類コード','種類','構造物ID','構造物','位置','測った面','幅m','器械点','器械高','目標高','メモ','時刻','結線先','ほかの結線先'];
+  const noOf = {}, lk = {}, ex = {};
+  s.points.forEach(p => noOf[p.pid] = p.no);
+  const put = (o, a, b) => { if (noOf[a] === undefined || noOf[b] === undefined) return; (o[a] = o[a] || []).push(noOf[b]); (o[b] = o[b] || []).push(noOf[a]); };
+  const edited = new Set(s.structs.filter(x => x.links).map(x => x.id));
+  s.structs.forEach(x => (x.links || []).forEach(l => put(lk, l[0], l[1])));
+  ((s.plan || {}).extra || []).forEach(l => put(ex, l[0], l[1]));
   const sus = {}; (s.setups || []).forEach(x => sus[x.id] = x);
   const lines = [head.join(',')].concat(s.points.map(p => { const su = sus[p.setup];
     return [p.no, p.name, p.code, p.tname || ALL[p.code]?.n || p.code, p.struct, p.label, ROLE_LABEL[p.role], p.face,
-      p.width ? p.width.toFixed(3) : '', su ? su.station : '', su ? su.ih : '', p.ht ?? '', p.memo, p.time].map(q).join(','); }));
+      wList(p).map(w => w.toFixed(3)).join('/'), su ? su.station : '', su ? su.ih : '', p.ht ?? '', p.memo, p.time,
+      edited.has(p.struct) ? ((lk[p.pid] || []).join('/') || 'なし') : '', (ex[p.pid] || []).join('/')].map(q).join(','); }));
   return lines.join('\r\n') + '\r\n';
 }
 function exportCSV() { if (!S.points.length) return toast('記録がありません'); download(fname(S, 'csv'), '\ufeff' + buildCSV(S), 'text/csv'); toast('CSVを書き出しました'); }
